@@ -10,6 +10,8 @@ import com.boydti.fawe.util.MainUtil;
 import com.boydti.fawe.util.MathMan;
 import com.sk89q.jnbt.CompoundTag;
 import com.sk89q.jnbt.ListTag;
+import com.boydti.fawe.util.ReflectionUtils;
+import com.sk89q.jnbt.LongTag;
 import com.sk89q.jnbt.StringTag;
 import com.sk89q.jnbt.Tag;
 import com.sk89q.worldedit.internal.Constants;
@@ -127,7 +129,7 @@ public class BukkitChunk_1_8 extends CharFaweChunk<Chunk, BukkitQueue18R3> {
                 synchronized (BukkitQueue_0.class) {
                     for (int i = 0; i < entities.length; i++) {
                         Collection<Entity> ents = entities[i];
-                        if (ents.isEmpty()) {
+                        if (!ents.isEmpty()) {
                             Entity[] entsArr = ents.toArray(new Entity[ents.size()]);
                             for (Entity entity : entsArr) {
                                 if (entsToRemove.contains(entity.getUniqueID())) {
@@ -165,11 +167,26 @@ public class BukkitChunk_1_8 extends CharFaweChunk<Chunk, BukkitQueue18R3> {
                                 for (String name : Constants.NO_COPY_ENTITY_NBT_FIELDS) {
                                     tag.remove(name);
                                 }
+                                // Undo/redo restores the same entity, so that it can be found by another undo/redo
+                                Tag most = entityTagMap.get("UUIDMost");
+                                Tag least = entityTagMap.get("UUIDLeast");
+                                if (getParent().getChangeTask() == null && most instanceof LongTag && least instanceof LongTag) {
+                                    long mostBits = ((LongTag) most).getValue();
+                                    long leastBits = ((LongTag) least).getValue();
+                                    if (((net.minecraft.server.v1_8_R3.WorldServer) nmsWorld).getEntity(new UUID(mostBits, leastBits)) == null) {
+                                        tag.setLong("UUIDMost", mostBits);
+                                        tag.setLong("UUIDLeast", leastBits);
+                                    }
+                                }
                                 entity.f(tag);
                             }
                             entity.setLocation(x, y, z, yaw, pitch);
                             nmsWorld.addEntity(entity, CreatureSpawnEvent.SpawnReason.CUSTOM);
                             createdEntities.add(entity.getUniqueID());
+                            // The history needs the id of the new entity instead of the copied one
+                            Map<String, Tag> nativeMap = ReflectionUtils.getMap(entityTagMap);
+                            nativeMap.put("UUIDMost", new LongTag(entity.getUniqueID().getMostSignificantBits()));
+                            nativeMap.put("UUIDLeast", new LongTag(entity.getUniqueID().getLeastSignificantBits()));
                         }
                     }
                 }

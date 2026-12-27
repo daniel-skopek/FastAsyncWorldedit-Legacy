@@ -76,7 +76,7 @@ public class DiskStorageHistory extends FaweStreamChangeSet {
 
     private void init(UUID uuid, String worldName) {
         File folder = MainUtil.getFile(Fawe.imp().getDirectory(), Settings.IMP.PATHS.HISTORY + File.separator + worldName + File.separator + uuid);
-        int max = MainUtil.getMaxFileId(folder);
+        int max = MainUtil.getNextHistoryId(folder);
         init(uuid, max);
     }
 
@@ -135,12 +135,15 @@ public class DiskStorageHistory extends FaweStreamChangeSet {
         nbttFile.delete();
         entfFile.delete();
         enttFile.delete();
+        bioFile.delete();
     }
 
     public void undo(FawePlayer fp, Region[] regions) {
         EditSession session = toEditSession(fp, regions);
         session.undo(session);
-        deleteFiles();
+        if (session.getUndoFails() == 0) {
+            deleteFiles();
+        } // Otherwise only a part of it has been undone
     }
 
     public void redo(FawePlayer fp, Region[] regions) {
@@ -236,26 +239,8 @@ public class DiskStorageHistory extends FaweStreamChangeSet {
 
     @Override
     public long getSizeOnDisk() {
-        int total = 0;
-        if (bdFile.exists()) {
-            total += bdFile.length();
-        }
-        if (bioFile.exists()) {
-            total += bioFile.length();
-        }
-        if (nbtfFile.exists()) {
-            total += entfFile.length();
-        }
-        if (nbttFile.exists()) {
-            total += entfFile.length();
-        }
-        if (entfFile.exists()) {
-            total += entfFile.length();
-        }
-        if (enttFile.exists()) {
-            total += entfFile.length();
-        }
-        return total;
+        // The length is 0 if a file doesn't exist
+        return bdFile.length() + bioFile.length() + nbtfFile.length() + nbttFile.length() + entfFile.length() + enttFile.length();
     }
 
     @Override

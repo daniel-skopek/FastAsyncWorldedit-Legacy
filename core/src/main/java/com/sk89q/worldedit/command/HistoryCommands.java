@@ -139,8 +139,9 @@ public class HistoryCommands extends MethodCommands {
                 UUID uuid = player.getUniqueId();
                 DiskStorageHistory file = new DiskStorageHistory(world, uuid, index);
                 if (file.getBDFile().exists()) {
-                    if (restore) file.redo(FawePlayer.wrap(player));
-                    else file.undo(FawePlayer.wrap(player));
+                    FawePlayer fp = FawePlayer.wrap(player);
+                    if (restore) file.redo(fp, fp.getCurrentRegions());
+                    else file.undo(fp, fp.getCurrentRegions());
                     BBC.ROLLBACK_ELEMENT.send(player, Fawe.imp().getWorldName(world) + "/" + user + "-" + index);
                 } else {
                     BBC.TOOL_INSPECT_INFO_FOOTER.send(player, 0);
@@ -181,7 +182,7 @@ public class HistoryCommands extends MethodCommands {
 
         final FaweQueue finalQueue;
         Region[] allowedRegions = fp.getCurrentRegions(FaweMaskManager.MaskType.OWNER);
-        if (allowedRegions == null) {
+        if (allowedRegions == null || allowedRegions.length == 0) {
             BBC.NO_REGION.send(fp);
             return;
         }
@@ -233,28 +234,31 @@ public class HistoryCommands extends MethodCommands {
     public void undo(Player player, LocalSession session, CommandContext context) throws WorldEditException {
         int times = Math.max(1, context.getInteger(0, 1));
         FawePlayer.wrap(player).checkConfirmation(() -> {
+            LocalSession sess = session;
+            if (context.argsLength() >= 2) {
+                player.checkPermission("worldedit.history.undo.other");
+                sess = worldEdit.getSessionManager().findByName(context.getString(1));
+                if (sess == null) {
+                    BBC.COMMAND_HISTORY_OTHER_ERROR.send(player, context.getString(1));
+                    return;
+                }
+                loadOtherHistory(player, sess, context.getString(1));
+            }
             EditSession undone = null;
             int i = 0;
-            for (; i < times; ++i) {
-                if (context.argsLength() < 2) {
-                    undone = session.undo(session.getBlockBag(player), player);
-                } else {
-                    player.checkPermission("worldedit.history.undo.other");
-                    LocalSession sess = worldEdit.getSessionManager().findByName(context.getString(1));
-                    if (sess == null) {
-                        BBC.COMMAND_HISTORY_OTHER_ERROR.send(player, context.getString(1));
-                        break;
-                    }
-                    undone = sess.undo(session.getBlockBag(player), player);
-                    if (undone == null) break;
+            try {
+                for (; i < times; ++i) {
+                    EditSession current = sess.undo(session.getBlockBag(player), player);
+                    if (current == null) break; // Nothing left
+                    undone = current;
+                }
+            } finally { // e.g. outside of the allowed region
+                if (i > 0) {
+                    BBC.COMMAND_UNDO_SUCCESS.send(player, i == 1 ? "" : " x" + i);
+                    worldEdit.flushBlockBag(player, undone);
                 }
             }
-            if (undone == null) i--;
-            if (i > 0) {
-                BBC.COMMAND_UNDO_SUCCESS.send(player, i == 1 ? "" : " x" + i);
-                worldEdit.flushBlockBag(player, undone);
-            }
-            if (undone == null) {
+            if (i < times) {
                 BBC.COMMAND_UNDO_ERROR.send(player);
             }
         }, getArguments(context), times, 50, context);
@@ -272,29 +276,42 @@ public class HistoryCommands extends MethodCommands {
 
         int times = Math.max(1, args.getInteger(0, 1));
 
+        LocalSession sess = session;
+        if (args.argsLength() >= 2) {
+            player.checkPermission("worldedit.history.redo.other");
+            sess = worldEdit.getSession(args.getString(1));
+            if (sess == null) {
+                BBC.COMMAND_HISTORY_OTHER_ERROR.send(player, args.getString(1));
+                return;
+            }
+            loadOtherHistory(player, sess, args.getString(1));
+        }
         EditSession redone = null;
         int i = 0;
-        for (; i < times; ++i) {
-            if (args.argsLength() < 2) {
-                redone = session.redo(session.getBlockBag(player), player);
-            } else {
-                player.checkPermission("worldedit.history.redo.other");
-                LocalSession sess = worldEdit.getSession(args.getString(1));
-                if (sess == null) {
-                    BBC.COMMAND_HISTORY_OTHER_ERROR.send(player, args.getString(1));
-                    break;
-                }
-                redone = sess.redo(session.getBlockBag(player), player);
-                if (redone == null) break;
+        try {
+            for (; i < times; ++i) {
+                EditSession current = sess.redo(session.getBlockBag(player), player);
+                if (current == null) break; // Nothing left
+                redone = current;
+            }
+        } finally { // e.g. outside of the allowed region
+            if (i > 0) {
+                BBC.COMMAND_REDO_SUCCESS.send(player, i == 1 ? "" : " x" + i);
+                worldEdit.flushBlockBag(player, redone);
             }
         }
-        if (redone == null) i--;
-        if (i > 0) {
-            BBC.COMMAND_REDO_SUCCESS.send(player, i == 1 ? "" : " x" + i);
-            worldEdit.flushBlockBag(player, redone);
-        }
-        if (redone == null) {
+        if (i < times) {
             BBC.COMMAND_REDO_ERROR.send(player);
+        }
+    }
+
+    /**
+     * Load the history of the session's owner (and not of the player who is using undo/redo)
+     */
+    private void loadOtherHistory(Player player, LocalSession session, String name) {
+        UUID uuid = Fawe.imp().getUUID(name);
+        if (uuid != null) {
+            session.loadSessionHistoryFromDisk(uuid, FawePlayer.wrap(player).getWorldForEditing());
         }
     }
 
@@ -307,7 +324,7 @@ public class HistoryCommands extends MethodCommands {
     )
     @CommandPermissions("worldedit.history.clear")
     public void clearHistory(Player player, LocalSession session) throws WorldEditException {
-        session.clearHistory();
+        session.clearHistory(player.getUniqueId(), FawePlayer.wrap(player).getWorldForEditing());
         BBC.COMMAND_HISTORY_CLEAR.send(player);
     }
 

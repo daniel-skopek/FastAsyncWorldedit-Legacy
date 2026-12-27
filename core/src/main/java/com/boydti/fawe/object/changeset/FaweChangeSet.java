@@ -169,13 +169,13 @@ public abstract class FaweChangeSet implements ChangeSet {
     }
 
     public void add(EntityCreate change) {
-        CompoundTag tag = change.state.getNbtData();
+        CompoundTag tag = MainUtil.copyEntityTag(change.state.getNbtData());
         MainUtil.setEntityInfo(tag, change.entity);
         addEntityCreate(tag);
     }
 
     public void add(EntityRemove change) {
-        CompoundTag tag = change.state.getNbtData();
+        CompoundTag tag = MainUtil.copyEntityTag(change.state.getNbtData());
         MainUtil.setEntityInfo(tag, change.entity);
         addEntityRemove(tag);
     }
@@ -213,13 +213,11 @@ public abstract class FaweChangeSet implements ChangeSet {
     public void add(int x, int y, int z, BaseBlock from, BaseBlock to) {
         try {
             if (from.hasNbtData()) {
-                CompoundTag nbt = from.getNbtData();
-                MainUtil.setPosition(nbt, x, y, z);
+                CompoundTag nbt = MainUtil.copyWithPosition(from.getNbtData(), x, y, z);
                 addTileRemove(nbt);
             }
             if (to.hasNbtData()) {
-                CompoundTag nbt = to.getNbtData();
-                MainUtil.setPosition(nbt, x, y, z);
+                CompoundTag nbt = MainUtil.copyWithPosition(to.getNbtData(), x, y, z);
                 addTileCreate(nbt);
             }
             int combinedFrom = (from.getId() << 4) + from.getData();
@@ -238,8 +236,7 @@ public abstract class FaweChangeSet implements ChangeSet {
     public void add(int x, int y, int z, int combinedFrom, BaseBlock to) {
         try {
             if (to.hasNbtData()) {
-                CompoundTag nbt = to.getNbtData();
-                MainUtil.setPosition(nbt, x, y, z);
+                CompoundTag nbt = MainUtil.copyWithPosition(to.getNbtData(), x, y, z);
                 addTileCreate(nbt);
             }
             int combinedTo = (to.getId() << 4) + to.getData();

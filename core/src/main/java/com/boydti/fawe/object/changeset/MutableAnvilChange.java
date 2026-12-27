@@ -1,5 +1,8 @@
 package com.boydti.fawe.object.changeset;
 
+import com.boydti.fawe.config.BBC;
+import com.boydti.fawe.object.exception.FaweException;
+import com.boydti.fawe.object.MaskedFaweQueue;
 import com.boydti.fawe.Fawe;
 import com.boydti.fawe.object.FaweQueue;
 import com.boydti.fawe.object.HasFaweQueue;
@@ -36,7 +39,11 @@ public class MutableAnvilChange implements Change {
             Extent extent = context.getExtent();
             ExtentTraverser found = new ExtentTraverser(extent).find(HasFaweQueue.class);
             if (found != null) {
-                queue = ((HasFaweQueue) found.get()).getQueue();
+                FaweQueue foundQueue = ((HasFaweQueue) found.get()).getQueue();
+                if (foundQueue instanceof MaskedFaweQueue) { // Whole region files are replaced
+                    throw new FaweException(BBC.WORLDEDIT_CANCEL_REASON_OUTSIDE_REGION);
+                }
+                queue = foundQueue;
                 destDir = queue.getSaveFolder().toPath();
                 perform(queue);
             } else {

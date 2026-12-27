@@ -19,6 +19,9 @@
 
 package com.sk89q.worldedit;
 
+import com.boydti.fawe.object.exception.FaweException;
+import com.boydti.fawe.object.RegionWrapper;
+import com.boydti.fawe.config.BBC;
 import com.boydti.fawe.Fawe;
 import com.boydti.fawe.FaweCache;
 import com.boydti.fawe.config.Settings;
@@ -348,6 +351,20 @@ public class LocalSession implements TextureHolder {
     }
 
     /**
+     * Clear the history of a world until it's loaded from disk again (i.e. the player changes the world, or rejoins)
+     *  - The files aren't deleted, so that the edits can still be rolled back
+     *
+     * @param uuid
+     * @param world
+     */
+    public synchronized void clearHistory(UUID uuid, World world) {
+        loadSessionHistoryFromDisk(uuid, world);
+        history.clear();
+        historyNegativeIndex = 0;
+        historySize = 0;
+    }
+
+    /**
      * Remember an edit session for the undo history. If the history maximum
      * size is reached, old edit sessions will be discarded.
      *
@@ -414,8 +431,8 @@ public class LocalSession implements TextureHolder {
             int limitMb = limit.MAX_HISTORY;
             while (((!Settings.IMP.HISTORY.USE_DISK && history.size() > MAX_HISTORY_SIZE) || (historySize >> 20) > limitMb) && history.size() > 1) {
                 FaweChangeSet item = (FaweChangeSet) history.remove(0);
-                item.delete();
                 long size = MainUtil.getSize(item);
+                item.delete();
                 historySize -= size;
             }
         }
@@ -476,8 +493,8 @@ public class LocalSession implements TextureHolder {
         }
         while (((!Settings.IMP.HISTORY.USE_DISK && history.size() > MAX_HISTORY_SIZE) || (historySize >> 20) > limitMb) && history.size() > 1) {
             FaweChangeSet item = (FaweChangeSet) history.remove(0);
-            item.delete();
             long size = MainUtil.getSize(item);
+            item.delete();
             historySize -= size;
         }
     }
@@ -503,19 +520,10 @@ public class LocalSession implements TextureHolder {
     public EditSession undo(@Nullable BlockBag newBlockBag, Player player) {
         checkNotNull(player);
         FawePlayer fp = FawePlayer.wrap(player);
-        loadSessionHistoryFromDisk(player.getUniqueId(), fp.getWorldForEditing());
+        loadSessionHistoryFromDisk(getHistoryOwner(player), fp.getWorldForEditing());
         if (getHistoryNegativeIndex() < history.size()) {
             FaweChangeSet changeSet = getChangeSet(history.get(getHistoryIndex()));
-            EditSession newEditSession = new EditSessionBuilder(changeSet.getWorld())
-                    .allowedRegionsEverywhere()
-                    .checkMemory(false)
-                    .changeSetNull()
-                    .fastmode(false)
-                    .limitUnprocessed(fp)
-                    .player(fp)
-                    .blockBag(getBlockBag(player))
-                    .build();
-            newEditSession.setBlocks(changeSet, ChangeSetExecutor.Type.UNDO);
+            EditSession newEditSession = applyHistory(changeSet, fp, player, ChangeSetExecutor.Type.UNDO);
             setDirty();
             historyNegativeIndex++;
             return newEditSession;
@@ -550,24 +558,56 @@ public class LocalSession implements TextureHolder {
     public EditSession redo(@Nullable BlockBag newBlockBag, Player player) {
         checkNotNull(player);
         FawePlayer fp = FawePlayer.wrap(player);
-        loadSessionHistoryFromDisk(player.getUniqueId(), fp.getWorldForEditing());
+        loadSessionHistoryFromDisk(getHistoryOwner(player), fp.getWorldForEditing());
         if (getHistoryNegativeIndex() > 0) {
+            FaweChangeSet changeSet = getChangeSet(history.get(getHistoryIndex() + 1));
+            EditSession newEditSession = applyHistory(changeSet, fp, player, ChangeSetExecutor.Type.REDO);
             setDirty();
             historyNegativeIndex--;
-            FaweChangeSet changeSet = getChangeSet(history.get(getHistoryIndex()));
-            EditSession newEditSession = new EditSessionBuilder(changeSet.getWorld())
-                    .allowedRegionsEverywhere()
-                    .checkMemory(false)
-                    .changeSetNull()
-                    .fastmode(false)
-                    .limitUnprocessed(fp)
-                    .player(fp)
-                    .blockBag(getBlockBag(player))
-                    .build();
-            newEditSession.setBlocks(changeSet, ChangeSetExecutor.Type.REDO);
             return newEditSession;
         }
         return null;
+    }
+
+    /**
+     * This session can belong to someone else than the player who is using undo/redo
+     */
+    private UUID getHistoryOwner(Player player) {
+        return this.uuid != null ? this.uuid : player.getUniqueId();
+    }
+
+    /**
+     * Undo/redo a change set in the regions which the player can currently edit
+     *
+     * @throws FaweException if the player isn't allowed to change anything
+     */
+    private EditSession applyHistory(FaweChangeSet changeSet, FawePlayer fp, Player player, ChangeSetExecutor.Type type) {
+        Region[] regions = new Region[]{RegionWrapper.GLOBAL()};
+        if (!(fp.getWorldForEditing() instanceof VirtualWorld)) {
+            regions = fp.getCurrentRegions();
+            if (regions.length == 0) {
+                throw new FaweException(BBC.WORLDEDIT_CANCEL_REASON_NO_REGION);
+            }
+            boolean global = regions.length == 1 && regions[0].isGlobal();
+            // The regions are only valid for the world the player is in
+            if (!global && !Fawe.imp().getWorldName(changeSet.getWorld()).equals(fp.getLocation().world)) {
+                throw new FaweException(BBC.WORLDEDIT_CANCEL_REASON_OUTSIDE_REGION);
+            }
+        }
+        EditSession editSession = new EditSessionBuilder(changeSet.getWorld())
+                .allowedRegions(regions)
+                .checkMemory(false)
+                .changeSetNull()
+                .fastmode(false)
+                .limitUnprocessed(fp)
+                .player(fp)
+                .blockBag(getBlockBag(player))
+                .build();
+        editSession.setBlocks(changeSet, type);
+        if (editSession.isUndoDenied()) {
+            throw new FaweException(BBC.WORLDEDIT_CANCEL_REASON_OUTSIDE_REGION);
+        }
+        return editSession;
     }
 
     public Map<Integer, Tool> getTools() {

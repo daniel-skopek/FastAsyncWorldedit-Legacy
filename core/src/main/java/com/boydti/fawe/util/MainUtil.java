@@ -226,6 +226,16 @@ public class MainUtil {
         }
     }
 
+    private static final ConcurrentHashMap<String, AtomicInteger> HISTORY_IDS = new ConcurrentHashMap<>();
+
+    /**
+     * Get an unused id for a history folder<br>
+     *  - The folder is only scanned the first time
+     */
+    public static int getNextHistoryId(File folder) {
+        return HISTORY_IDS.computeIfAbsent(folder.getAbsolutePath(), path -> new AtomicInteger(getMaxFileId(folder))).getAndIncrement();
+    }
+
     public static int getMaxFileId(File folder) {
         final int[] max = new int[1];
         folder.listFiles(new FileFilter() {
@@ -484,6 +494,28 @@ public class MainUtil {
         value.put("x", new IntTag(x));
         value.put("y", new IntTag(y));
         value.put("z", new IntTag(z));
+    }
+
+    /**
+     * Get a copy of a tile entity tag with a different position<br>
+     *  - A tag can be shared, e.g. if a block from a clipboard or pattern is placed several times
+     */
+    public static CompoundTag copyWithPosition(CompoundTag tag, int x, int y, int z) {
+        CompoundTag copy = new CompoundTag(new HashMap<>(tag.getValue()));
+        setPosition(copy, x, y, z);
+        return copy;
+    }
+
+    /**
+     * Get a copy of an entity tag, so that the id and position can be changed
+     */
+    public static CompoundTag copyEntityTag(CompoundTag tag) {
+        Map<String, Tag> map = new HashMap<>(tag.getValue());
+        Tag pos = map.get("Pos");
+        if (pos instanceof ListTag) {
+            map.put("Pos", new ListTag(((ListTag) pos).getType(), new ArrayList<>(((ListTag) pos).getValue())));
+        }
+        return new CompoundTag(map);
     }
 
     public static void setEntityInfo(CompoundTag tag, Entity entity) {

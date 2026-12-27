@@ -19,6 +19,7 @@
 
 package com.sk89q.worldedit;
 
+import com.boydti.fawe.object.MaskedFaweQueue;
 import com.boydti.fawe.Fawe;
 import com.boydti.fawe.FaweAPI;
 import com.boydti.fawe.FaweCache;
@@ -139,6 +140,8 @@ public class EditSession extends AbstractDelegateExtent implements HasFaweQueue,
     private FaweLimit limit;
     private FawePlayer player;
     private FaweChangeSet changeTask;
+    private Region[] undoRegions;
+    private MaskedFaweQueue undoQueue;
 
     private MutableBlockVector mutable = new MutableBlockVector();
 
@@ -302,6 +305,8 @@ public class EditSession extends AbstractDelegateExtent implements HasFaweQueue,
             if (player != null && !player.hasPermission("fawe.bypass") && !player.hasPermission("fawe.bypass.regions") && !(queue instanceof VirtualWorld)) {
                 allowedRegions = player.getCurrentRegions();
             }
+        } else if (!(allowedRegions.length == 1 && allowedRegions[0].isGlobal()) && !(queue instanceof VirtualWorld)) {
+            this.undoRegions = allowedRegions;
         }
         this.maxY = getWorld() == null ? 255 : world.getMaxY();
         if (allowedRegions != null) {
@@ -1187,7 +1192,8 @@ public class EditSession extends AbstractDelegateExtent implements HasFaweQueue,
     @Override
     @Nullable
     public Entity createEntity(final com.sk89q.worldedit.util.Location location, final BaseEntity entity) {
-        Entity result = this.extent.createEntity(location, entity);
+        // The tag is changed (e.g. the position), and it can belong to a clipboard
+        Entity result = this.extent.createEntity(location, entity != null && entity.hasNbtData() ? new BaseEntity(entity.getTypeId(), MainUtil.copyEntityTag(entity.getNbtData())) : entity);
         return result;
     }
 
@@ -1208,26 +1214,71 @@ public class EditSession extends AbstractDelegateExtent implements HasFaweQueue,
     }
 
     /**
+     * The history is applied to the queue directly, so the regions need to be checked by the queue
+     *
+     * @param extent the extent to use if the edit isn't restricted to regions
+     * @return the extent to apply the history to
+     */
+    private Extent getUndoExtent(Extent extent) {
+        if (undoRegions == null) {
+            return extent;
+        }
+        if (undoRegions.length == 0) {
+            throw new FaweException(BBC.WORLDEDIT_CANCEL_REASON_NO_REGION);
+        }
+        undoQueue = new MaskedFaweQueue(queue, undoRegions);
+        return new FastWorldEditExtent(world, undoQueue);
+    }
+
+    private void sendUndoFails() {
+        long fails = getUndoFails();
+        if (fails != 0 && player != null) {
+            BBC.WORLDEDIT_SOME_FAILS.send(player, fails);
+        }
+    }
+
+    /**
+     * Get the number of changes which the last undo/redo in this EditSession skipped,
+     * as they are outside of the allowed regions
+     *
+     * @return the number of changes
+     */
+    public long getUndoFails() {
+        return undoQueue == null ? 0 : undoQueue.getDeniedCount();
+    }
+
+    /**
+     * If the last undo/redo in this EditSession changed nothing, as everything is outside of the allowed regions
+     *
+     * @return if everything was skipped
+     */
+    public boolean isUndoDenied() {
+        return getUndoFails() != 0 && undoQueue.getAllowedCount() == 0;
+    }
+
+    /**
      * Restores all blocks to their initial state.
      *
      * @param editSession a new {@link EditSession} to perform the undo in
      */
     public void undo(final EditSession editSession) {
         final UndoContext context = new UndoContext();
-        context.setExtent(editSession.bypassAll);
+        context.setExtent(editSession.getUndoExtent(editSession.bypassAll));
         ChangeSet changeSet = getChangeSet();
         editSession.getQueue().setChangeTask(null);
         Operations.completeBlindly(ChangeSetExecutor.create(changeSet, context, ChangeSetExecutor.Type.UNDO, editSession.getBlockBag(), editSession.getLimit().INVENTORY_MODE));
         flushQueue();
+        editSession.sendUndoFails();
         editSession.changes = 1;
     }
 
     public void setBlocks(ChangeSet changeSet, ChangeSetExecutor.Type type) {
         final UndoContext context = new UndoContext();
         Extent bypass = (history == null) ? bypassAll : history;
-        context.setExtent(bypass);
+        context.setExtent(getUndoExtent(bypass));
         Operations.completeBlindly(ChangeSetExecutor.create(changeSet, context, type, getBlockBag(), getLimit().INVENTORY_MODE));
         flushQueue();
+        sendUndoFails();
         changes = 1;
     }
 
@@ -1238,11 +1289,12 @@ public class EditSession extends AbstractDelegateExtent implements HasFaweQueue,
      */
     public void redo(final EditSession editSession) {
         final UndoContext context = new UndoContext();
-        context.setExtent(editSession.bypassAll);
+        context.setExtent(editSession.getUndoExtent(editSession.bypassAll));
         ChangeSet changeSet = getChangeSet();
         editSession.getQueue().setChangeTask(null);
         Operations.completeBlindly(ChangeSetExecutor.create(changeSet, context, ChangeSetExecutor.Type.REDO, editSession.getBlockBag(), editSession.getLimit().INVENTORY_MODE));
         flushQueue();
+        editSession.sendUndoFails();
         editSession.changes = 1;
     }
 

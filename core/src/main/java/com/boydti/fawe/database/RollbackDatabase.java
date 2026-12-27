@@ -1,5 +1,7 @@
 package com.boydti.fawe.database;
 
+import java.util.ArrayList;
+import java.util.List;
 import com.boydti.fawe.Fawe;
 import com.boydti.fawe.FaweAPI;
 import com.boydti.fawe.config.Settings;
@@ -38,7 +40,6 @@ public class RollbackDatabase extends AsyncNotifyQueue {
     private String GET_EDITS_USER;
     private String GET_EDITS_ASC;
     private String GET_EDITS_USER_ASC;
-    private String DELETE_EDITS_USER;
     private String DELETE_EDIT_USER;
     private String PURGE;
 
@@ -63,10 +64,9 @@ public class RollbackDatabase extends AsyncNotifyQueue {
         GET_EDITS_USER = "SELECT `player`,`id` FROM `" + prefix + "edits` WHERE `x2`>=? AND `x1`<=? AND `y2`>=? AND `y1`<=? AND `z2`>=? AND `z1`<=? AND `time`>? AND `player`=? ORDER BY `time` DESC, `id` DESC";
         GET_EDITS_ASC = "SELECT `player`,`id` FROM `" + prefix + "edits` WHERE `x2`>=? AND `x1`<=? AND `y2`>=? AND `y1`<=? AND `z2`>=? AND `z1`<=? AND `time`>? ORDER BY `time` ASC, `id` ASC";
         GET_EDITS_USER_ASC = "SELECT `player`,`id` FROM `" + prefix + "edits` WHERE `x2`>=? AND `x1`<=? AND `y2`>=? AND `y1`<=? AND `z2`>=? AND `z1`<=? AND `time`>? AND `player`=? ORDER BY `time` ASC, `id` ASC";
-        DELETE_EDITS_USER = "DELETE FROM `" + prefix + "edits` WHERE `x2`>=? AND `x1`<=? AND `y2`>=? AND `y1`<=? AND `z2`>=? AND `z1`<=? AND `time`>? AND `player`=?";
         DELETE_EDIT_USER = "DELETE FROM `" + prefix + "edits` WHERE `player`=? AND `id`=?";
         init();
-        purge((int) TimeUnit.DAYS.toMillis(Settings.IMP.HISTORY.DELETE_AFTER_DAYS));
+        purge(TimeUnit.DAYS.toSeconds(Settings.IMP.HISTORY.DELETE_AFTER_DAYS));
     }
 
 
@@ -103,6 +103,7 @@ public class RollbackDatabase extends AsyncNotifyQueue {
                     byte[] uuidBytes = ByteBuffer.allocate(16).putLong(uuid.getMostSignificantBits()).putLong(uuid.getLeastSignificantBits()).array();
                     stmt.setBytes(1, uuidBytes);
                     stmt.setInt(2, id);
+                    stmt.executeUpdate();
                 } catch (SQLException e) {
                     e.printStackTrace();
                 }
@@ -110,8 +111,16 @@ public class RollbackDatabase extends AsyncNotifyQueue {
         });
     }
 
-    public void purge(int diff) {
+    /**
+     * Delete all edits which are older than a certain time
+     *
+     * @param diff The age in seconds, nothing is deleted if it isn't positive
+     */
+    public void purge(long diff) {
         long now = System.currentTimeMillis() / 1000;
+        if (diff <= 0 || diff >= now) {
+            return;
+        }
         final int then = (int) (now - diff);
         addTask(new Runnable() {
             @Override
@@ -131,6 +140,7 @@ public class RollbackDatabase extends AsyncNotifyQueue {
         addTask(new Runnable() {
             @Override
             public void run() {
+                List<DiskStorageHistory> toDelete = new ArrayList<>();
                 String stmtStr = ascending ? (uuid == null ? GET_EDITS_ASC : GET_EDITS_USER_ASC) : (uuid == null ? GET_EDITS : GET_EDITS_USER);
                 try (PreparedStatement stmt = connection.prepareStatement(stmtStr)) {
                     stmt.setInt(1, pos1.getBlockX());
@@ -139,7 +149,7 @@ public class RollbackDatabase extends AsyncNotifyQueue {
                     stmt.setByte(4, (byte) (pos2.getBlockY() - 128));
                     stmt.setInt(5, pos1.getBlockZ());
                     stmt.setInt(6, pos2.getBlockZ());
-                    stmt.setInt(7, (int) (minTime / 1000));
+                    stmt.setInt(7, (int) Math.max(0, minTime / 1000));
                     if (uuid != null) {
                         byte[] uuidBytes = ByteBuffer.allocate(16).putLong(uuid.getMostSignificantBits()).putLong(uuid.getLeastSignificantBits()).array();
                         stmt.setBytes(8, uuidBytes);
@@ -159,25 +169,17 @@ public class RollbackDatabase extends AsyncNotifyQueue {
                         if (history.getBDFile().exists()) {
                             onEach.run(history);
                         }
+                        // The files are deleted if the whole edit has been undone
+                        if (delete && !history.getBDFile().exists()) {
+                            toDelete.add(history);
+                        }
                     } while (result.next());
                     TaskManager.IMP.taskNow(whenDone, false);
                 } catch (SQLException e) {
                     e.printStackTrace();
                 }
-                if (delete && uuid != null) {
-                    try (PreparedStatement stmt = connection.prepareStatement(DELETE_EDITS_USER)) {
-                        stmt.setInt(1, pos1.getBlockX());
-                        stmt.setInt(2, pos2.getBlockX());
-                        stmt.setByte(3, (byte) (pos1.getBlockY() - 128));
-                        stmt.setByte(4, (byte) (pos2.getBlockY() - 128));
-                        stmt.setInt(5, pos1.getBlockZ());
-                        stmt.setInt(6, pos2.getBlockZ());
-                        stmt.setInt(7, (int) (minTime / 1000));
-                        byte[] uuidBytes = ByteBuffer.allocate(16).putLong(uuid.getMostSignificantBits()).putLong(uuid.getLeastSignificantBits()).array();
-                        stmt.setBytes(8, uuidBytes);
-                    } catch (SQLException e) {
-                        e.printStackTrace();
-                    }
+                for (DiskStorageHistory history : toDelete) {
+                    delete(history.getUUID(), history.getIndex());
                 }
             }
         });

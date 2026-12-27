@@ -1,5 +1,6 @@
 package com.boydti.fawe.util;
 
+import com.sk89q.worldedit.regions.CuboidRegion;
 import com.boydti.fawe.config.BBC;
 import com.boydti.fawe.config.Settings;
 import com.boydti.fawe.object.FaweLocation;
@@ -91,12 +92,15 @@ public class WEManager {
         }
         FaweLocation loc = player.getLocation();
         String world = loc.world;
-        if (!world.equals(player.getMeta("lastMaskWorld"))) {
-            player.deleteMeta("lastMaskWorld");
-            player.deleteMeta("lastMask");
+        // Each type has its own masks
+        String maskKey = "lastMask" + type;
+        String worldKey = "lastMaskWorld" + type;
+        if (!world.equals(player.getMeta(worldKey))) {
+            player.deleteMeta(worldKey);
+            player.deleteMeta(maskKey);
         }
-        player.setMeta("lastMaskWorld", world);
-        Set<FaweMask> masks = player.getMeta("lastMask");
+        player.setMeta(worldKey, world);
+        Set<FaweMask> masks = player.getMeta(maskKey);
         Set<Region> backupRegions = new HashSet<>();
         Set<Region> regions = new HashSet<>();
 
@@ -133,7 +137,7 @@ public class WEManager {
             if (player.hasPermission("fawe." + manager.getKey())) {
                 try {
                     if (manager.isExclusive() && !masks.isEmpty()) continue;
-                    final FaweMask mask = manager.getMask(player, FaweMaskManager.MaskType.getDefaultMaskType());
+                    final FaweMask mask = manager.getMask(player, type);
                     if (mask != null) {
                         regions.add(mask.getRegion());
                         masks.add(mask);
@@ -151,9 +155,9 @@ public class WEManager {
             regions.addAll(backupRegions);
         }
         if (!masks.isEmpty()) {
-            player.setMeta("lastMask", masks);
+            player.setMeta(maskKey, masks);
         } else {
-            player.deleteMeta("lastMask");
+            player.deleteMeta(maskKey);
         }
         return regions.toArray(new Region[regions.size()]);
     }
@@ -170,11 +174,38 @@ public class WEManager {
 
     public boolean regionContains(final Region selection, final HashSet<Region> mask) {
         for (final Region region : mask) {
-            if (this.intersects(region, selection)) {
+            if (region.isGlobal() || this.contains(region, selection)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * If a region contains the whole cuboid around a selection
+     */
+    private boolean contains(final Region region, final Region selection) {
+        Vector rMin = region.getMinimumPoint();
+        Vector rMax = region.getMaximumPoint();
+        Vector sMin = selection.getMinimumPoint();
+        Vector sMax = selection.getMaximumPoint();
+        int minX = sMin.getBlockX(), maxX = sMax.getBlockX();
+        int minY = Math.max(0, sMin.getBlockY()), maxY = Math.min(255, sMax.getBlockY());
+        int minZ = sMin.getBlockZ(), maxZ = sMax.getBlockZ();
+        if (minX < rMin.getBlockX() || maxX > rMax.getBlockX() || minY < rMin.getBlockY() || maxY > rMax.getBlockY() || minZ < rMin.getBlockZ() || maxZ > rMax.getBlockZ()) {
+            return false;
+        }
+        if (region instanceof CuboidRegion) {
+            return true;
+        }
+        // e.g. a polygon, the border is sufficient as it can't have holes
+        for (int x = minX; x <= maxX; x++) {
+            if (!region.contains(x, minY, minZ) || !region.contains(x, minY, maxZ)) return false;
+        }
+        for (int z = minZ; z <= maxZ; z++) {
+            if (!region.contains(minX, minY, z) || !region.contains(maxX, minY, z)) return false;
+        }
+        return true;
     }
 
     public boolean delay(final FawePlayer<?> player, final String command) {

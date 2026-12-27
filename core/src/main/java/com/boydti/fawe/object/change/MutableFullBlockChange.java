@@ -1,5 +1,6 @@
 package com.boydti.fawe.object.change;
 
+import com.boydti.fawe.object.MaskedFaweQueue;
 import com.boydti.fawe.Fawe;
 import com.boydti.fawe.FaweCache;
 import com.boydti.fawe.object.FaweQueue;
@@ -59,6 +60,10 @@ public class MutableFullBlockChange implements Change {
     }
 
     public void perform(FaweQueue queue) {
+        if (blockBag != null && queue instanceof MaskedFaweQueue && !((MaskedFaweQueue) queue).contains(x, y, z)) {
+            ((MaskedFaweQueue) queue).test(x, y, z);
+            return; // Don't take/give items for a block which isn't changed
+        }
         int idFrom = FaweCache.getId(from);
         if (blockBag != null) {
             int idTo = FaweCache.getId(to);
