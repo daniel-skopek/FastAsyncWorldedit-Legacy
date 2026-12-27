@@ -19,6 +19,7 @@
 
 package com.sk89q.worldedit.session;
 
+import com.boydti.fawe.Fawe;
 import com.boydti.fawe.object.collection.SoftHashMap;
 import com.google.common.util.concurrent.ListeningExecutorService;
 import com.google.common.util.concurrent.MoreExecutors;
@@ -222,7 +223,8 @@ public class SessionManager {
 
     private void save(SessionHolder holder) {
         SessionKey key = holder.key;
-        holder.session.setClipboard(null);
+        // An edit can still use the clipboard
+        holder.session.closeClipboard(Fawe.get() == null ? null : Fawe.get().getCachedPlayer(getKey(key)));
         if (key.isPersistent()) {
             try {
                 if (holder.session.compareAndResetDirty()) {

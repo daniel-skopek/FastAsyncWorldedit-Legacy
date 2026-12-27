@@ -298,25 +298,35 @@ public class DiskOptimizedClipboard extends FaweClipboard implements Closeable {
 
     @Override
     protected void finalize() throws Throwable {
-        close();
+        // The buffer is unmapped when it's garbage collected
+        close(false);
     }
 
+    /**
+     * Must not be called while the clipboard is used by another thread
+     */
     @Override
     public void close() {
+        close(true);
+    }
+
+    private synchronized void close(boolean unmap) {
+        MappedByteBuffer buffer = mbb;
+        if (buffer == null) return;
+        FileChannel channel = fc;
+        RandomAccessFile raf = braf;
+        // Accessing an unmapped buffer crashes the JVM, so make sure that nothing can find it anymore
+        mbb = null;
+        fc = null;
+        braf = null;
         try {
-            if (mbb != null) {
-                mbb.force();
-                fc.close();
-                braf.close();
-                file.setWritable(true);
-                closeDirectBuffer(mbb);
-                mbb = null;
-                fc = null;
-                braf = null;
-            }
+            channel.close();
+            raf.close();
+            file.setWritable(true);
         } catch (IOException e) {
             MainUtil.handleError(e);
         }
+        if (unmap) closeDirectBuffer(buffer); // The changes are still written to the file
     }
 
     private void autoCloseTask() {

@@ -857,6 +857,21 @@ public class LocalSession implements TextureHolder {
     }
 
     /**
+     * Remove the clipboard now, but only close it after the current actions (e.g. a paste or save) of the player have finished
+     *
+     * @param player the owner, if null the clipboard is closed when it's garbage collected
+     */
+    public void closeClipboard(@Nullable FawePlayer player) {
+        final ClipboardHolder old = this.clipboard;
+        this.clipboard = null;
+        if (old != null && player != null) {
+            try {
+                player.queueAction(old::close); // Actions run in order
+            } catch (Throwable ignore) {} // The server is stopping
+        }
+    }
+
+    /**
      * Sets the clipboard.
      * <p>
      * <p>Pass {@code null} to clear the clipboard.</p>

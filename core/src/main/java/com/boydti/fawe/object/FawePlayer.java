@@ -657,8 +657,8 @@ public abstract class FawePlayer<T> extends Metadatable {
         if (Settings.IMP.HISTORY.DELETE_ON_LOGOUT) {
             try {
                 session = getSession();
+                session.closeClipboard(this);
                 WorldEdit.getInstance().removeSession(toWorldEditPlayer());
-                session.setClipboard(null);
                 session.clearHistory();
                 for (Map.Entry<Integer, Tool> entry : session.getTools().entrySet()) {
                     Tool tool = entry.getValue();
