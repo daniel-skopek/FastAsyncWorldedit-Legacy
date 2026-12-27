@@ -92,12 +92,13 @@ public class NMSRelighter implements Relighter {
                 }
             }
         } else {
-            long[][][] currentMap = concurrentLightQueue.get(index);
-            if (currentMap == null) {
-                currentMap = new long[16][][];
-                this.concurrentLightQueue.put(index, currentMap);
-            }
-            set(x & 15, y, z & 15, currentMap);
+            concurrentLightQueue.compute(index, (key, currentMap) -> {
+                if (currentMap == null) {
+                    currentMap = new long[16][][];
+                }
+                set(x & 15, y, z & 15, currentMap);
+                return currentMap;
+            });
         }
     }
 
@@ -244,6 +245,7 @@ public class NMSRelighter implements Relighter {
         if (current != 0 && current < currentLight) {
             this.queue.setBlockLight(x, y, z, 0);
             if (current > 1) {
+                mutableBlockPos.set(x, y, z);
                 if (!visited.containsKey(mutableBlockPos)) {
                     IntegerTrio index = new IntegerTrio(x, y, z);
                     visited.put(index, present);
@@ -305,6 +307,13 @@ public class NMSRelighter implements Relighter {
             while (!lightLock.compareAndSet(false, true));
             try {
                 updateBlockLight(this.lightQueue);
+                // Updates which were added while the queue was locked
+                Map<Long, long[][][]> concurrent = new HashMap<>();
+                for (Long index : concurrentLightQueue.keySet()) {
+                    long[][][] blocks = concurrentLightQueue.remove(index);
+                    if (blocks != null) concurrent.put(index, blocks);
+                }
+                updateBlockLight(concurrent);
             } finally {
                 lightLock.set(false);
             }

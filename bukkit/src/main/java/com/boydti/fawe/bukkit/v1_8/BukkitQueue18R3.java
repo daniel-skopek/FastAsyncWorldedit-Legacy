@@ -263,24 +263,28 @@ public class BukkitQueue18R3 extends BukkitQueue_0<net.minecraft.server.v1_8_R3.
                     genLayer.set(biome.getId());
                     Object existingGenLayer1 = fieldGenLayer1.get(nmsWorld.getWorldChunkManager());
                     Object existingGenLayer2 = fieldGenLayer2.get(nmsWorld.getWorldChunkManager());
-                    fieldGenLayer1.set(nmsWorld.getWorldChunkManager(), genLayer);
-                    fieldGenLayer2.set(nmsWorld.getWorldChunkManager(), genLayer);
+                    try {
+                        fieldGenLayer1.set(nmsWorld.getWorldChunkManager(), genLayer);
+                        fieldGenLayer2.set(nmsWorld.getWorldChunkManager(), genLayer);
 
-                    fieldSeed.set(nmsWorld.worldData, seed);
+                        fieldSeed.set(nmsWorld.worldData, seed);
 
-                    ReflectionUtils.setFailsafeFieldValue(fieldBiomeCache, this.nmsWorld.getWorldChunkManager(), new net.minecraft.server.v1_8_R3.BiomeCache(this.nmsWorld.getWorldChunkManager()));
+                        ReflectionUtils.setFailsafeFieldValue(fieldBiomeCache, this.nmsWorld.getWorldChunkManager(), new net.minecraft.server.v1_8_R3.BiomeCache(this.nmsWorld.getWorldChunkManager()));
 
-                    nmsWorld.chunkProviderServer.chunkProvider = generator;
+                        nmsWorld.chunkProviderServer.chunkProvider = generator;
 
-                    keepLoaded.remove(MathMan.pairInt(x, z));
-                    result = getWorld().regenerateChunk(x, z);
+                        keepLoaded.remove(MathMan.pairInt(x, z));
+                        result = getWorld().regenerateChunk(x, z);
+                    } finally {
+                        nmsWorld.chunkProviderServer.chunkProvider = existingGenerator;
 
-                    nmsWorld.chunkProviderServer.chunkProvider = existingGenerator;
+                        fieldSeed.set(nmsWorld.worldData, existingSeed);
 
-                    fieldSeed.set(nmsWorld.worldData, existingSeed);
-
-                    fieldGenLayer1.set(nmsWorld.getWorldChunkManager(), existingGenLayer1);
-                    fieldGenLayer2.set(nmsWorld.getWorldChunkManager(), existingGenLayer2);
+                        fieldGenLayer1.set(nmsWorld.getWorldChunkManager(), existingGenLayer1);
+                        fieldGenLayer2.set(nmsWorld.getWorldChunkManager(), existingGenLayer2);
+                        // Don't keep the biomes of the temporary generator
+                        ReflectionUtils.setFailsafeFieldValue(fieldBiomeCache, this.nmsWorld.getWorldChunkManager(), new net.minecraft.server.v1_8_R3.BiomeCache(this.nmsWorld.getWorldChunkManager()));
+                    }
                 }
                 return result;
             } catch (Throwable e) {
@@ -491,23 +495,24 @@ public class BukkitQueue18R3 extends BukkitQueue_0<net.minecraft.server.v1_8_R3.
             if (players.isEmpty()) {
                 return;
             }
-            boolean empty = false;
-            ChunkSection[] sections = nmsChunk.getSections();
+            // The packet skips null sections, so use a temporary chunk instead of changing the sections of the real one
+            ChunkSection[] sections = nmsChunk.getSections().clone();
             for (int i = 0; i < sections.length; i++) {
                 if (sections[i] == null) {
                     sections[i] = emptySection;
-                    empty = true;
                 }
             }
+            net.minecraft.server.v1_8_R3.Chunk toSend = new net.minecraft.server.v1_8_R3.Chunk(w, x, z);
+            toSend.a(sections);
             // Send chunks
             if (mask == 0 || mask == 65535 && hasEntities(nmsChunk)) {
-                PacketPlayOutMapChunk packet = new PacketPlayOutMapChunk(nmsChunk, false, 65280);
+                PacketPlayOutMapChunk packet = new PacketPlayOutMapChunk(toSend, false, 65280);
                 for (EntityPlayer player : players) {
                     player.playerConnection.sendPacket(packet);
                 }
                 mask = 255;
             }
-            PacketPlayOutMapChunk packet = new PacketPlayOutMapChunk(nmsChunk, false, mask);
+            PacketPlayOutMapChunk packet = new PacketPlayOutMapChunk(toSend, false, mask);
             for (EntityPlayer player : players) {
                 player.playerConnection.sendPacket(packet);
             }
@@ -517,13 +522,6 @@ public class BukkitQueue18R3 extends BukkitQueue_0<net.minecraft.server.v1_8_R3.
                 Packet tilePacket = tile.getUpdatePacket();
                 for (EntityPlayer player : players) {
                     player.playerConnection.sendPacket(tilePacket);
-                }
-            }
-            if (empty) {
-                for (int i = 0; i < sections.length; i++) {
-                    if (sections[i] == emptySection) {
-                        sections[i] = null;
-                    }
                 }
             }
         } catch (IllegalAccessException e) {

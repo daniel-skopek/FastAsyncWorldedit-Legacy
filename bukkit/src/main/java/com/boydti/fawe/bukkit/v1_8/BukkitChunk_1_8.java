@@ -228,7 +228,6 @@ public class BukkitChunk_1_8 extends CharFaweChunk<Chunk, BukkitQueue18R3> {
                 }
                 int by = j << 4;
                 char[] currentArray = section.getIdArray();
-                int solid = 0;
                 int existingId;
                 for (int k = 0; k < newArray.length; k++) {
                     char n = newArray[k];
@@ -244,15 +243,12 @@ public class BukkitChunk_1_8 extends CharFaweChunk<Chunk, BukkitQueue18R3> {
                                     int z = FaweCache.CACHE_Z[j][k];
                                     getParent().getRelighter().addLightUpdate(bx + x, y, bz + z);
                                 }
-                                solid--;
                                 currentArray[k] = 0;
                             }
                             continue;
                         default:
                             existingId = currentArray[k];
-                            if (existingId <= 1) {
-                                solid++;
-                            } else if (FaweCache.hasLight(existingId)) {
+                            if (existingId > 1 && FaweCache.hasLight(existingId)) {
                                 int x = FaweCache.CACHE_X[j][k];
                                 int y = FaweCache.CACHE_Y[j][k];
                                 int z = FaweCache.CACHE_Z[j][k];
@@ -262,7 +258,7 @@ public class BukkitChunk_1_8 extends CharFaweChunk<Chunk, BukkitQueue18R3> {
                             continue;
                     }
                 }
-                getParent().setCount(0, getParent().getNonEmptyBlockCount(section) + solid, section);
+                section.recalcBlockCounts(); // Also counts the ticking blocks (without them there are no random ticks)
             }
             // Trim tiles
             Iterator<Map.Entry<BlockPosition, TileEntity>> iterator = tiles.entrySet().iterator();
