@@ -772,7 +772,7 @@ public class BrushCommands extends BrushProcessor {
         if (filename == null) return null;
         String filenamePng = (filename.endsWith(".png") ? filename : filename + ".png");
         File file = new File(Fawe.imp().getDirectory(), Settings.IMP.PATHS.HEIGHTMAP + File.separator + filenamePng);
-        if (file.exists()) return new FileInputStream(file);
+        if (file.exists()) return new FileInputStream(ImageUtil.getHeightmapFile(filenamePng));
         URI uri = ImageUtil.getImageURI(filename);
         return ImageUtil.getInputStream(uri);
     }

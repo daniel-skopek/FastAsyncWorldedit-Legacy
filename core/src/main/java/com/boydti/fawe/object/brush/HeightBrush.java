@@ -40,8 +40,8 @@ public class HeightBrush implements Brush {
         this.layers = layers;
         this.smooth = smooth;
         if (stream != null) {
-            try {
-                heightMap = ScalableHeightMap.fromPNG(stream);
+            try (InputStream in = stream) {
+                heightMap = ScalableHeightMap.fromPNG(in);
             } catch (IOException e) {
                 throw new FaweException(BBC.BRUSH_HEIGHT_INVALID);
             }

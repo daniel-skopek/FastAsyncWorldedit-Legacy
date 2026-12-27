@@ -1,5 +1,13 @@
 package com.boydti.fawe.util;
 
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.Iterator;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import com.boydti.fawe.Fawe;
 import com.boydti.fawe.config.BBC;
 import com.boydti.fawe.config.Settings;
@@ -650,15 +658,42 @@ public class MainUtil {
     }
 
     public static BufferedImage readImage(InputStream in) throws IOException {
-        return MainUtil.toRGB(ImageIO.read(in));
+        try (ImageInputStream stream = ImageIO.createImageInputStream(in)) {
+            if (stream == null) return null;
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(stream);
+            if (!readers.hasNext()) return null;
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(stream, true, true);
+                checkImageSize(reader.getWidth(0), reader.getHeight(0));
+                return MainUtil.toRGB(reader.read(0));
+            } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+                throw new IOException("Invalid image", e);
+            } finally {
+                reader.dispose();
+            }
+        }
+    }
+
+    public static void checkImageSize(int width, int height) throws IOException {
+        if (width <= 0 || height <= 0) {
+            throw new IOException("Invalid image size: " + width + "x" + height);
+        }
+        if ((long) width * height > Settings.IMP.WEB.MAX_IMAGE_SIZE) {
+            throw new IOException("The image is too large: " + width + "x" + height + " (see WEB.MAX_IMAGE_SIZE in the config)");
+        }
     }
 
     public static BufferedImage readImage(URL url) throws IOException {
-        return readImage(url.openStream());
+        try (InputStream in = RemoteUtil.openStream(url, RemoteUtil.MAX_IMAGE_BYTES)) {
+            return readImage(in);
+        }
     }
 
     public static BufferedImage readImage(File file) throws IOException {
-        return readImage(new FileInputStream(file));
+        try (InputStream in = new FileInputStream(file)) {
+            return readImage(in);
+        }
     }
 
     public static BufferedImage toRGB(BufferedImage src) {

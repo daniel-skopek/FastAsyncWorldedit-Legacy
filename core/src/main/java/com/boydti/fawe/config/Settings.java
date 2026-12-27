@@ -396,6 +396,11 @@ public class Settings extends Config {
                 " - Assets can be searched, selected and downloaded",
         })
         public String ASSETS = "https://empcraft.com/assetpack/";
+        @Comment({
+                "The maximum size of images (width * height) which can be loaded or generated",
+                " - Applies to urls and to files in the heightmap folder",
+        })
+        public int MAX_IMAGE_SIZE = 16777216;
     }
 
     public static class EXTENT {

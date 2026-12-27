@@ -91,6 +91,7 @@ public class ScalableHeightMap implements com.boydti.fawe.object.brush.heightmap
 
     public static ScalableHeightMap fromPNG(InputStream stream) throws IOException {
         BufferedImage heightFile = MainUtil.readImage(stream);
+        if (heightFile == null) throw new IOException("Not an image");
         int width = heightFile.getWidth();
         int length = heightFile.getHeight();
         Raster data = heightFile.getData();

@@ -127,7 +127,11 @@ public class GenerationCommands extends MethodCommands {
         }
         FawePlayer<Object> fp = FawePlayer.wrap(player);
         BufferedImage image = MainUtil.readImage(url);
+        if (image == null) {
+            throw new IOException("Failed to read " + url + ", please try again later");
+        }
         if (dimensions != null) {
+            MainUtil.checkImageSize(dimensions.getBlockX(), dimensions.getBlockZ());
             image = ImageUtil.getScaledInstance(image, dimensions.getBlockX(), dimensions.getBlockZ(), RenderingHints.VALUE_INTERPOLATION_BILINEAR, false);
         }
 

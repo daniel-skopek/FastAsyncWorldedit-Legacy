@@ -1,5 +1,6 @@
 package com.boydti.fawe.util.image;
 
+import com.boydti.fawe.util.RemoteUtil;
 import com.boydti.fawe.Fawe;
 import com.boydti.fawe.util.MainUtil;
 import com.boydti.fawe.util.MathMan;
@@ -166,6 +167,26 @@ public class ImageUtil {
         return (alpha << 24) + (red << 16) + (green << 8) + (blue << 0);
     }
 
+    /**
+     * Get an existing file in the heightmap folder
+     *
+     * @param name The path relative to the heightmap folder
+     * @return the file
+     * @throws ParameterException if it isn't a file, or if it is outside the folder
+     */
+    public static File getHeightmapFile(String name) throws ParameterException {
+        File dir = MainUtil.getFile(Fawe.imp().getDirectory(), com.boydti.fawe.config.Settings.IMP.PATHS.HEIGHTMAP);
+        File file = new File(dir, name);
+        try {
+            if (!file.isFile() || !MainUtil.isInSubDirectory(dir, file)) {
+                throw new ParameterException("File not found " + name);
+            }
+        } catch (IOException e) {
+            throw new ParameterException("File not found " + name);
+        }
+        return file;
+    }
+
     public static BufferedImage getImage(String arg) throws ParameterException {
         try {
             if (arg.startsWith("http")) {
@@ -179,9 +200,7 @@ public class ImageUtil {
                 }
                 return img;
             } else if (arg.startsWith("file:/")) {
-                arg = arg.replaceFirst("file:/+", "");
-                File file = MainUtil.getFile(MainUtil.getFile(Fawe.imp().getDirectory(), com.boydti.fawe.config.Settings.IMP.PATHS.HEIGHTMAP), arg);
-                return MainUtil.readImage(file);
+                return MainUtil.readImage(getHeightmapFile(arg.replaceFirst("file:/+", "")));
             } else {
                 throw new ParameterException("Invalid image " + arg);
             }
@@ -210,7 +229,7 @@ public class ImageUtil {
                 File file = new File(uri.getPath());
                 return new FileInputStream(file);
             }
-            return new URL(uriStr).openStream();
+            return RemoteUtil.openStream(new URL(uriStr), RemoteUtil.MAX_IMAGE_BYTES);
         } catch (IOException e) {
             throw new ParameterException(e);
         }
@@ -224,15 +243,7 @@ public class ImageUtil {
                 }
                 return new URL(arg).toURI();
             } else if (arg.startsWith("file:/")) {
-                arg = arg.replaceFirst("file:/+", "");
-                File file = MainUtil.getFile(MainUtil.getFile(Fawe.imp().getDirectory(), com.boydti.fawe.config.Settings.IMP.PATHS.HEIGHTMAP), arg);
-                if (!file.exists()) {
-                    throw new ParameterException("File not found " + file);
-                }
-                if (file.isDirectory()) {
-                    throw new ParameterException("File is a directory " + file);
-                }
-                return file.toURI();
+                return getHeightmapFile(arg.replaceFirst("file:/+", "")).toURI();
             } else {
                 throw new ParameterException("Invalid image " + arg);
             }
