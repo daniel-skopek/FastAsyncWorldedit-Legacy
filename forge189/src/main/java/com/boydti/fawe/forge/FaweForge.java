@@ -166,16 +166,6 @@ public class FaweForge implements IFawe {
     }
 
     @Override
-    public void startMetrics() {
-        try {
-            com.boydti.fawe.forge.ForgeMetrics metrics = new com.boydti.fawe.forge.ForgeMetrics("FastAsyncWorldEdit", "3.5.1");
-            metrics.start();
-        } catch (Throwable e) {
-            debug("[FAWE] &cFailed to load up metrics.");
-        }
-    }
-
-    @Override
     public String getPlatform() {
         return "forge";
     }

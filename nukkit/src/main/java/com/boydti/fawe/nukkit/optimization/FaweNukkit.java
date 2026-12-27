@@ -203,12 +203,6 @@ public class FaweNukkit implements IFawe, Listener {
     }
 
     @Override
-    public void startMetrics() {
-        Metrics metrics = new Metrics(plugin);
-        metrics.start();
-    }
-
-    @Override
     public String getPlatform() {
         return "nukkit";
     }

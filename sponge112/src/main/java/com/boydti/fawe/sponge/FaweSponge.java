@@ -125,16 +125,6 @@ public class FaweSponge implements IFawe {
     }
 
     @Override
-    public void startMetrics() {
-        try {
-            SpongeMetrics metrics = new SpongeMetrics(Sponge.getGame(), Sponge.getPluginManager().fromInstance(plugin).get());
-            metrics.start();
-        } catch (Throwable e) {
-            debug("[FAWE] &cFailed to load up metrics.");
-        }
-    }
-
-    @Override
     public String getPlatform() {
         return "sponge";
     }
