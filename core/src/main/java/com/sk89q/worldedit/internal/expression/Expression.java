@@ -19,6 +19,7 @@
 
 package com.sk89q.worldedit.internal.expression;
 
+import com.sk89q.worldedit.internal.expression.runtime.LoopLimit;
 import com.sk89q.worldedit.internal.expression.lexer.Lexer;
 import com.sk89q.worldedit.internal.expression.lexer.tokens.Token;
 import com.sk89q.worldedit.internal.expression.parser.Parser;
@@ -66,6 +67,11 @@ import java.util.Map;
  * to {@link #evaluate(double...)}.</p>
  */
 public class Expression {
+
+    /**
+     * The time (ms) an expression in a command argument may take, i.e. one which is only evaluated once
+     */
+    public static final long MAX_ARGUMENT_MS = 50;
 
     private static final ThreadLocal<ArrayDeque<Expression>> instance = new ThreadLocal<ArrayDeque<Expression>>() {
         @Override
@@ -116,12 +122,27 @@ public class Expression {
     }
 
     public double evaluate(double... values) throws EvaluationException {
+        return evaluateWithTimeout(LoopLimit.DEFAULT_MS, values);
+    }
+
+    /**
+     * Evaluate the expression, but give up if the loops in it take too long
+     *
+     * @param maxMs
+     * @param values
+     * @return the result
+     * @throws EvaluationException
+     */
+    public double evaluateWithTimeout(long maxMs, double... values) throws EvaluationException {
         if (root instanceof Constant) {
             return root.getValue();
         }
         for (int i = 0; i < values.length; i++) {
             Variable var = variableArray[i];
             var.value = values[i];
+        }
+        if (getInstance() == null) {
+            LoopLimit.get().reset(maxMs);
         }
         pushInstance();
         try {

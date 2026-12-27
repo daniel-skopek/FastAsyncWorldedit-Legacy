@@ -271,13 +271,13 @@ public class MaskCommands extends MethodCommands {
         double y1, y2;
         boolean override;
         if (max.endsWith("d")) {
-            double y1d = Expression.compile(min.substring(0, min.length() - 1)).evaluate();
-            double y2d = Expression.compile(max.substring(0, max.length() - 1)).evaluate();
+            double y1d = Expression.compile(min.substring(0, min.length() - 1)).evaluateWithTimeout(Expression.MAX_ARGUMENT_MS);
+            double y2d = Expression.compile(max.substring(0, max.length() - 1)).evaluateWithTimeout(Expression.MAX_ARGUMENT_MS);
             y1 = (Math.tan(y1d * (Math.PI / 180)));
             y2 = (Math.tan(y2d * (Math.PI / 180)));
         } else {
-            y1 = (Expression.compile(min).evaluate());
-            y2 = (Expression.compile(max).evaluate());
+            y1 = (Expression.compile(min).evaluateWithTimeout(Expression.MAX_ARGUMENT_MS));
+            y2 = (Expression.compile(max).evaluateWithTimeout(Expression.MAX_ARGUMENT_MS));
         }
         return new AngleMask(extent, y1, y2, overlay, distance);
     }
@@ -297,13 +297,13 @@ public class MaskCommands extends MethodCommands {
         double y1, y2;
         boolean override;
         if (max.endsWith("d")) {
-            double y1d = Expression.compile(min.substring(0, min.length() - 1)).evaluate();
-            double y2d = Expression.compile(max.substring(0, max.length() - 1)).evaluate();
+            double y1d = Expression.compile(min.substring(0, min.length() - 1)).evaluateWithTimeout(Expression.MAX_ARGUMENT_MS);
+            double y2d = Expression.compile(max.substring(0, max.length() - 1)).evaluateWithTimeout(Expression.MAX_ARGUMENT_MS);
             y1 = (Math.tan(y1d * (Math.PI / 180)));
             y2 = (Math.tan(y2d * (Math.PI / 180)));
         } else {
-            y1 = (Expression.compile(min).evaluate());
-            y2 = (Expression.compile(max).evaluate());
+            y1 = (Expression.compile(min).evaluateWithTimeout(Expression.MAX_ARGUMENT_MS));
+            y2 = (Expression.compile(max).evaluateWithTimeout(Expression.MAX_ARGUMENT_MS));
         }
         return new ROCAngleMask(extent, y1, y2, overlay, distance);
     }
@@ -324,13 +324,13 @@ public class MaskCommands extends MethodCommands {
         double y1, y2;
         boolean override;
         if (max.endsWith("d")) {
-            double y1d = Expression.compile(min.substring(0, min.length() - 1)).evaluate();
-            double y2d = Expression.compile(max.substring(0, max.length() - 1)).evaluate();
+            double y1d = Expression.compile(min.substring(0, min.length() - 1)).evaluateWithTimeout(Expression.MAX_ARGUMENT_MS);
+            double y2d = Expression.compile(max.substring(0, max.length() - 1)).evaluateWithTimeout(Expression.MAX_ARGUMENT_MS);
             y1 = (Math.tan(y1d * (Math.PI / 180)));
             y2 = (Math.tan(y2d * (Math.PI / 180)));
         } else {
-            y1 = (Expression.compile(min).evaluate());
-            y2 = (Expression.compile(max).evaluate());
+            y1 = (Expression.compile(min).evaluateWithTimeout(Expression.MAX_ARGUMENT_MS));
+            y2 = (Expression.compile(max).evaluateWithTimeout(Expression.MAX_ARGUMENT_MS));
         }
         return new ExtremaMask(extent, y1, y2, overlay, distance);
     }

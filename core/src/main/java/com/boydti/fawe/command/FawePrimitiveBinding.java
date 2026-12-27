@@ -1,5 +1,6 @@
 package com.boydti.fawe.command;
 
+import com.sk89q.worldedit.util.command.parametric.AParametricCallable;
 import com.boydti.fawe.Fawe;
 import com.boydti.fawe.object.FawePlayer;
 import com.boydti.fawe.object.extent.NullExtent;
@@ -76,7 +77,14 @@ public class FawePrimitiveBinding extends BindingHelper {
             provideModifiers = true
     )
     public BufferedImage getImage(ArgumentStack context, Annotation[] modifiers) throws ParameterException {
-        return ImageUtil.getImage(context.next());
+        String arg = context.next();
+        if (AParametricCallable.isSuggesting()) {
+            if (!arg.startsWith("http") && !arg.startsWith("file:/")) {
+                throw new ParameterException("Invalid image " + arg);
+            }
+            return null;
+        }
+        return ImageUtil.getImage(arg);
     }
 
     @BindingMatch(
@@ -313,7 +321,7 @@ public class FawePrimitiveBinding extends BindingHelper {
         } catch (NumberFormatException e1) {
             try {
                 Expression expression = Expression.compile(input);
-                return expression.evaluate();
+                return expression.evaluateWithTimeout(Expression.MAX_ARGUMENT_MS);
             } catch (EvaluationException e) {
                 throw new ParameterException(String.format(
                         "Expected '%s' to be a valid number (or a valid mathematical expression)", input));

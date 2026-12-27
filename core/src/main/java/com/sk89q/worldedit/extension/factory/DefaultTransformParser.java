@@ -73,7 +73,7 @@ public class DefaultTransformParser extends FaweParser<ResettableExtent> {
                     // Legacy syntax
                     int percentIndex = command.indexOf('%');
                     if (percentIndex != -1) {  // Legacy percent pattern
-                        chance = Expression.compile(command.substring(0, percentIndex)).evaluate();
+                        chance = Expression.compile(command.substring(0, percentIndex)).evaluateWithTimeout(Expression.MAX_ARGUMENT_MS);
                         command = command.substring(percentIndex + 1);
                         if (!entry.getValue().isEmpty()) {
                             if (!command.isEmpty()) command += " ";

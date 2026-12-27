@@ -614,7 +614,7 @@ public class UtilityCommands extends MethodCommands {
                 @Override
                 public Double call() throws Exception {
 
-                    return expression.evaluate();
+                    return expression.evaluateWithTimeout(limit.MAX_EXPRESSION_MS);
                 }
             });
 

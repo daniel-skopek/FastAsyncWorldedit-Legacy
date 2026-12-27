@@ -110,7 +110,7 @@ public class HashTagPatternParser extends FaweParser<Pattern> {
                         } else {
                             int percentIndex = command.indexOf('%');
                             if (percentIndex != -1) {  // Legacy percent pattern
-                                chance = Expression.compile(command.substring(0, percentIndex)).evaluate();
+                                chance = Expression.compile(command.substring(0, percentIndex)).evaluateWithTimeout(Expression.MAX_ARGUMENT_MS);
                                 String value = command.substring(percentIndex + 1);
                                 if (!entry.getValue().isEmpty()) {
                                     if (!value.isEmpty()) value += " ";

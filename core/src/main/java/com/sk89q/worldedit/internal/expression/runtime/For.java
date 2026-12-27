@@ -20,6 +20,7 @@ public class For extends Node {
     public double getValue() throws EvaluationException {
 
         int iterations = 0;
+        LoopLimit limit = LoopLimit.get();
         double ret = 0.0D;
         this.init.getValue();
 
@@ -29,9 +30,7 @@ public class For extends Node {
                 throw new EvaluationException(this.getPosition(), "Loop exceeded 256 iterations.");
             }
 
-            if(Thread.currentThread().isInterrupted()){
-                throw new EvaluationException(this.getPosition(), "Thread has been interrupted.");
-            }
+            limit.check(this.getPosition());
 
             ++iterations;
 

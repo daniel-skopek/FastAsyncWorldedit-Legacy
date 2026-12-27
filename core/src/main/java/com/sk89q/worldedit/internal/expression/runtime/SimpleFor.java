@@ -44,6 +44,7 @@ public class SimpleFor extends Node {
     @Override
     public double getValue() throws EvaluationException {
         int iterations = 0;
+        LoopLimit limit = LoopLimit.get();
         double ret = 0.0;
 
         double firstValue = first.getValue();
@@ -53,9 +54,7 @@ public class SimpleFor extends Node {
             if (iterations > 256) {
                 throw new EvaluationException(getPosition(), "Loop exceeded 256 iterations.");
             }
-            if(Thread.currentThread().isInterrupted()){
-                throw new EvaluationException(this.getPosition(), "Thread has been interrupted.");
-            }
+            limit.check(getPosition());
             ++iterations;
 
             try {

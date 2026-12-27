@@ -262,7 +262,7 @@ public class BrushSettings {
 
     public double getSize() {
         try {
-            return size.evaluate();
+            return size.evaluateWithTimeout(Expression.MAX_ARGUMENT_MS);
         } catch (EvaluationException e) {
             throw new RuntimeException(e);
         }

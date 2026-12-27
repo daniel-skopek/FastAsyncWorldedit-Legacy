@@ -207,8 +207,35 @@ public abstract class AParametricCallable implements CommandCallable {
         }
     }
 
+    private static final ThreadLocal<Boolean> SUGGESTING = new ThreadLocal<>();
+
+    /**
+     * If the current thread is parsing arguments only to provide suggestions<br>
+     *  - Bindings must not do anything expensive or visible from the outside (e.g. open a URL)
+     *
+     * @return if suggestions are being created
+     */
+    public static boolean isSuggesting() {
+        return SUGGESTING.get() != null;
+    }
+
     @Override
     public List<String> getSuggestions(String arguments, CommandLocals locals) throws CommandException {
+        if (!testPermission(locals)) {
+            return new ArrayList<>();
+        }
+        if (isSuggesting()) {
+            return createSuggestions(arguments, locals);
+        }
+        SUGGESTING.set(true);
+        try {
+            return createSuggestions(arguments, locals);
+        } finally {
+            SUGGESTING.remove();
+        }
+    }
+
+    private List<String> createSuggestions(String arguments, CommandLocals locals) throws CommandException {
         String[] split = ("ignored" + " " + arguments).split(" ", -1);
 
         // &a<current> &f<next>

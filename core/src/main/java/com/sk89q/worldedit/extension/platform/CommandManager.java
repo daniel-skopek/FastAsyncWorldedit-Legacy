@@ -570,12 +570,17 @@ public final class CommandManager {
         });
         try {
             future.get(Settings.IMP.TAB_COMPLETION.MAX_TIME, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException | ExecutionException e) {
-            event.getActor().printError(e.getCause().getMessage());
+        } catch (InterruptedException e) {
+            future.cancel(true);
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            event.getActor().printError(cause.getMessage() != null ? cause.getMessage() : cause.getClass().getSimpleName());
         } catch (TimeoutException e) {
+            future.cancel(true);
             if (Settings.IMP.TAB_COMPLETION.GLOBAL_COOLDOWN) {
                 tabCompleteDisabled = true;
-                TaskManager.IMP.later(() -> tabCompleteDisabled = false, Settings.IMP.TAB_COMPLETION.COOLDOWN_LENGTH);
+                TaskManager.IMP.later(() -> tabCompleteDisabled = false, Math.max(1, Settings.IMP.TAB_COMPLETION.COOLDOWN_LENGTH / 50));
             }
             event.getActor().printError("Tab complete took too long.");
         }
