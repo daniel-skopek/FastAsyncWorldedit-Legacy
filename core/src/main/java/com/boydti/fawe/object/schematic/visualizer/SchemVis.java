@@ -1,5 +1,6 @@
 package com.boydti.fawe.object.schematic.visualizer;
 
+import com.boydti.fawe.object.clipboard.ClipboardNBTFilter;
 import com.boydti.fawe.config.BBC;
 import com.boydti.fawe.jnbt.anvil.MCAChunk;
 import com.boydti.fawe.jnbt.anvil.MCAQueue;
@@ -148,21 +149,25 @@ public class SchemVis extends ImmutableVirtualWorld {
                             boolean contains = existing instanceof URIClipboardHolder && ((URIClipboardHolder) existing).contains(uri);
                             if (contains) {
                                 if (!sneaking) {
-                                    // Remove it
-                                    if (existing instanceof MultiClipboardHolder) {
-                                        MultiClipboardHolder multi = ((MultiClipboardHolder) existing);
-                                        multi.remove(uri);
-                                        if (multi.getClipboards().isEmpty()) session.setClipboard(null);
-                                    } else {
-                                        session.setClipboard(null);
-                                    }
+                                    // Remove it (after the current action, as that can still use the clipboard)
+                                    FawePlayer.wrap(player).queueAction(() -> {
+                                        if (existing instanceof MultiClipboardHolder) {
+                                            MultiClipboardHolder multi = ((MultiClipboardHolder) existing);
+                                            multi.remove(uri);
+                                            if (multi.getClipboards().isEmpty()) session.setClipboard(null);
+                                        } else {
+                                            session.setClipboard(null);
+                                        }
+                                    });
                                     select.put(clicked, false);
                                     BBC.CLIPBOARD_CLEARED.send(player);
                                 }
                             } else {
                                 // Add it
                                 ByteSource source = Files.asByteSource(file);
-                                MultiClipboardHolder multi = new MultiClipboardHolder(URI.create(""), worldData, new LazyClipboardHolder(uri, source, format, worldData, null));
+                                LazyClipboardHolder lazyHolder = new LazyClipboardHolder(uri, source, format, worldData, null);
+                                lazyHolder.setFilterNbt(ClipboardNBTFilter.isFiltered(player));
+                                MultiClipboardHolder multi = new MultiClipboardHolder(URI.create(""), worldData, lazyHolder);
                                 session.addClipboard(multi);
                                 select.put(clicked, true);
                                 BBC.SCHEMATIC_LOADED.send(player, file.getName());

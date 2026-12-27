@@ -450,6 +450,12 @@ public class Settings extends Config {
         public int COMPRESSION_LEVEL = 1;
         @Comment("Number of days to keep history on disk before deleting it")
         public int DELETE_AFTER_DAYS = 1;
+        @Comment({
+                "Remove the commands of command blocks / minecarts and the settings of mob spawners",
+                "from schematics loaded by players without the permission `fawe.bypass.nbt`",
+                " - Other NBT (e.g. chests, signs) is not affected",
+        })
+        public boolean FILTER_NBT = true;
     }
 
     public static class LIGHTING {

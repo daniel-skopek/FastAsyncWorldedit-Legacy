@@ -943,6 +943,20 @@ public class MainUtil {
         return isInSubDirectory(dir, file.getParentFile());
     }
 
+    /**
+     * Check if a file is in the folder of another player (the name of the folder is the UUID)
+     */
+    public static boolean isOtherPlayerFolder(File root, File file, UUID uuid) throws IOException {
+        Path rootPath = root.getCanonicalFile().toPath();
+        Path path = file.getCanonicalFile().toPath();
+        if (!path.startsWith(rootPath) || path.equals(rootPath)) return false;
+        try {
+            return !UUID.fromString(rootPath.relativize(path).getName(0).toString()).equals(uuid);
+        } catch (IllegalArgumentException ignore) {
+            return false;
+        }
+    }
+
     public static void iterateFiles(File directory, Consumer<File> task) {
         if (directory.exists()) {
             File[] files = directory.listFiles();

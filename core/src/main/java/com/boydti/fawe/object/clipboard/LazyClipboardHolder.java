@@ -17,6 +17,7 @@ public class LazyClipboardHolder extends URIClipboardHolder {
     private final ClipboardFormat format;
     private final UUID uuid;
     private Clipboard clipboard;
+    private boolean filterNbt;
 
     /**
      * Create a new instance with the given clipboard.
@@ -30,6 +31,13 @@ public class LazyClipboardHolder extends URIClipboardHolder {
         this.uuid = uuid != null ? uuid : UUID.randomUUID();
     }
 
+    /**
+     * @see ClipboardNBTFilter
+     */
+    public void setFilterNbt(boolean filterNbt) {
+        this.filterNbt = filterNbt;
+    }
+
     @Override
     public boolean contains(Clipboard clipboard) {
         return this.clipboard == clipboard;
@@ -41,14 +49,16 @@ public class LazyClipboardHolder extends URIClipboardHolder {
             try {
                 try (InputStream in = source.openBufferedStream()) {
                     final ClipboardReader reader = format.getReader(in);
-                    final Clipboard clipboard;
+                    Clipboard clipboard;
                     if (reader instanceof SchematicReader) {
-                        this.clipboard = ((SchematicReader) reader).read(getWorldData(), uuid);
+                        clipboard = ((SchematicReader) reader).read(getWorldData(), uuid);
                     } else if (reader instanceof StructureFormat) {
-                        this.clipboard = ((StructureFormat) reader).read(getWorldData(), uuid);
+                        clipboard = ((StructureFormat) reader).read(getWorldData(), uuid);
                     } else {
-                        this.clipboard = reader.read(getWorldData());
+                        clipboard = reader.read(getWorldData());
                     }
+                    if (filterNbt) ClipboardNBTFilter.filter(clipboard);
+                    this.clipboard = clipboard;
                 }
             } catch (Throwable e) {
                 e.printStackTrace();

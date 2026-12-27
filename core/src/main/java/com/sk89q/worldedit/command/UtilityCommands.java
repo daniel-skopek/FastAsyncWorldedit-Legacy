@@ -867,7 +867,7 @@ public class UtilityCommands extends MethodCommands {
         if (playerFolder) {
             if (listMine) {
                 File playerDir = MainUtil.resolveRelative(new File(dir, actor.getUniqueId() + dirFilter));
-                if (playerDir.exists()) allFiles(playerDir.listFiles(), false, forEachFile);
+                if (canList(dir, playerDir, actor, true)) allFiles(playerDir.listFiles(), false, forEachFile);
             }
             if (listGlobal) {
                 File rel = MainUtil.resolveRelative(new File(dir, dirFilter));
@@ -883,17 +883,30 @@ public class UtilityCommands extends MethodCommands {
                         super.accept(f);
                     }
                 };
-                if (rel.exists()) allFiles(rel.listFiles(), false, forEachFile);
+                if (canList(dir, rel, actor, true)) allFiles(rel.listFiles(), false, forEachFile);
             }
         } else {
             File rel = MainUtil.resolveRelative(new File(dir, dirFilter));
-            if (rel.exists()) allFiles(rel.listFiles(), false, forEachFile);
+            if (canList(dir, rel, actor, false)) allFiles(rel.listFiles(), false, forEachFile);
         }
         if (!filters.isEmpty() && !toFilter.isEmpty()) {
             List<File> result = filter(toFilter, filters);
             for (File file : result) rootFunction.accept(file);
         }
         return page;
+    }
+
+    private static boolean canList(File root, File dir, Actor actor, boolean playerFolder) {
+        try {
+            if (!dir.isDirectory() || !MainUtil.isInSubDirectory(root, dir)) return false;
+            if (playerFolder && MainUtil.isOtherPlayerFolder(root, dir, actor.getUniqueId()) && !actor.hasPermission("worldedit.schematic.load.other")) {
+                BBC.NO_PERM.send(actor, "worldedit.schematic.load.other");
+                return false;
+            }
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     private static List<File> filter(List<File> fileList, List<String> filters) {

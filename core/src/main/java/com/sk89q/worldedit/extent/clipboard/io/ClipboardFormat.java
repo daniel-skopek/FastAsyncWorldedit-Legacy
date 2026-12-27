@@ -19,6 +19,8 @@
 
 package com.sk89q.worldedit.extent.clipboard.io;
 
+import com.boydti.fawe.object.clipboard.ClipboardNBTFilter;
+import com.boydti.fawe.util.RemoteUtil;
 import com.boydti.fawe.config.BBC;
 import com.boydti.fawe.config.Settings;
 import com.boydti.fawe.jnbt.NBTStreamer;
@@ -331,12 +333,8 @@ public enum ClipboardFormat {
                 return null;
             }
             MultiClipboardHolder clipboards = loadAllFromUrl(url, worldData);
-            return clipboards;
+            return filterNbt(player, clipboards);
         } else {
-            if (Settings.IMP.PATHS.PER_PLAYER_SCHEMATICS && Pattern.compile("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}").matcher(input).find() && !player.hasPermission("worldedit.schematic.load.other")) {
-                BBC.NO_PERM.send(player, "worldedit.schematic.load.other");
-                return null;
-            }
             File working = worldEdit.getWorkingDirectoryFile(config.saveDir);
             File dir = Settings.IMP.PATHS.PER_PLAYER_SCHEMATICS ? new File(working, player.getUniqueId().toString()) : working;
             File f;
@@ -349,7 +347,7 @@ public enum ClipboardFormat {
                 }
                 f = player.openFileOpenDialog(extensions);
                 if (f == null || !f.exists()) {
-                    if (message) player.printError("Schematic " + input + " does not exist! (" + f + ")");
+                    if (message) player.printError("Schematic " + input + " does not exist!");
                     return null;
                 }
             } else {
@@ -370,7 +368,11 @@ public enum ClipboardFormat {
                 }
             }
             if (f == null || !f.exists() || !MainUtil.isInSubDirectory(working, f)) {
-                if (message) player.printError("Schematic " + input + " does not exist! (" + ((f == null) ? false : f.exists()) + "|" + f + "|" + (f == null ? false : !MainUtil.isInSubDirectory(working, f)) + ")");
+                if (message) player.printError("Schematic " + input + " does not exist!");
+                return null;
+            }
+            if (Settings.IMP.PATHS.PER_PLAYER_SCHEMATICS && MainUtil.isOtherPlayerFolder(working, f, player.getUniqueId()) && !player.hasPermission("worldedit.schematic.load.other")) {
+                if (message) BBC.NO_PERM.send(player, "worldedit.schematic.load.other");
                 return null;
             }
             if (format == null && f.isFile()) {
@@ -387,15 +389,24 @@ public enum ClipboardFormat {
             if (!f.isDirectory()) {
                 ByteSource source = Files.asByteSource(f);
                 URI uri = f.toURI();
-                return new MultiClipboardHolder(uri, worldData, new LazyClipboardHolder(f.toURI(), source, format, worldData, null));
+                return filterNbt(player, new MultiClipboardHolder(uri, worldData, new LazyClipboardHolder(f.toURI(), source, format, worldData, null)));
             }
             URIClipboardHolder[] clipboards = loadAllFromDirectory(f, worldData);
             if (clipboards.length < 1) {
                 if (message) BBC.SCHEMATIC_NOT_FOUND.send(player, input);
                 return null;
             }
-            return new MultiClipboardHolder(f.toURI(), worldData, clipboards);
+            return filterNbt(player, new MultiClipboardHolder(f.toURI(), worldData, clipboards));
         }
+    }
+
+    private static MultiClipboardHolder filterNbt(Actor player, MultiClipboardHolder multi) {
+        if (ClipboardNBTFilter.isFiltered(player)) {
+            for (ClipboardHolder holder : multi.getHolders()) {
+                if (holder instanceof LazyClipboardHolder) ((LazyClipboardHolder) holder).setFilterNbt(true);
+            }
+        }
+        return multi;
     }
 
     public static URIClipboardHolder[] loadAllFromDirectory(File dir, WorldData worldData) {
@@ -417,7 +428,8 @@ public enum ClipboardFormat {
 
     public static MultiClipboardHolder loadAllFromUrl(URL url, WorldData worldData) throws IOException {
         List<LazyClipboardHolder> clipboards = new ArrayList<>();
-        try (ReadableByteChannel rbc = Channels.newChannel(url.openStream())) {
+        long remaining = RemoteUtil.MAX_SCHEMATIC_BYTES;
+        try (ReadableByteChannel rbc = Channels.newChannel(RemoteUtil.openStream(url, RemoteUtil.MAX_SCHEMATIC_BYTES, Settings.IMP.WEB.URL, Settings.IMP.WEB.ASSETS))) {
             try (InputStream in = Channels.newInputStream(rbc)) {
                 try (ZipInputStream zip = new ZipInputStream(in)) {
                     ZipEntry entry;
@@ -430,6 +442,9 @@ public enum ClipboardFormat {
                             FastByteArrayOutputStream out = new FastByteArrayOutputStream();
                             int len = 0;
                             while ((len = zip.read(buffer)) > 0) {
+                                if ((remaining -= len) < 0) {
+                                    throw new IOException("The schematics are too large (max " + (RemoteUtil.MAX_SCHEMATIC_BYTES >> 20) + "MB)");
+                                }
                                 out.write(buffer, 0, len);
                             }
                             byte[] array = out.toByteArray();
@@ -536,6 +551,7 @@ public enum ClipboardFormat {
         } else {
             clipboard = reader.read(player.getWorld().getWorldData());
         }
+        if (ClipboardNBTFilter.isFiltered(player)) ClipboardNBTFilter.filter(clipboard);
         URIClipboardHolder holder = new URIClipboardHolder(uri, clipboard, worldData);
         session.setClipboard(holder);
         return holder;

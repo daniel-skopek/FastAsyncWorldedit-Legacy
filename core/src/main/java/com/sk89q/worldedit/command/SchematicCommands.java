@@ -19,6 +19,9 @@
 
 package com.sk89q.worldedit.command;
 
+import java.nio.file.FileSystemException;
+import java.nio.file.StandardCopyOption;
+import com.boydti.fawe.util.RemoteUtil;
 import com.boydti.fawe.Fawe;
 import com.boydti.fawe.config.BBC;
 import com.boydti.fawe.config.Commands;
@@ -208,7 +211,7 @@ public class SchematicCommands extends MethodCommands {
                 UUID uuid = UUID.fromString(filename.substring(4));
                 URL base = new URL(Settings.IMP.WEB.URL);
                 URL url = new URL(base, "uploads/" + uuid + ".schematic");
-                ReadableByteChannel rbc = Channels.newChannel(url.openStream());
+                ReadableByteChannel rbc = Channels.newChannel(RemoteUtil.openStream(url, RemoteUtil.MAX_SCHEMATIC_BYTES, Settings.IMP.WEB.URL));
                 in = Channels.newInputStream(rbc);
                 uri = url.toURI();
                 if (format == null) format = ClipboardFormat.SCHEMATIC;
@@ -229,7 +232,7 @@ public class SchematicCommands extends MethodCommands {
                     }
                     f = player.openFileOpenDialog(extensions);
                     if (f == null || !f.exists()) {
-                        player.printError("Schematic " + filename + " does not exist! (" + f + ")");
+                        player.printError("Schematic " + filename + " does not exist!");
                         return;
                     }
                 } else {
@@ -250,7 +253,11 @@ public class SchematicCommands extends MethodCommands {
                     }
                 }
                 if (f == null || !f.exists() || !MainUtil.isInSubDirectory(working, f)) {
-                    player.printError("Schematic " + filename + " does not exist! (" + (f == null ? false : f.exists()) + "|" + f + "|" + (!MainUtil.isInSubDirectory(working, f)) + ")");
+                    player.printError("Schematic " + filename + " does not exist!");
+                    return;
+                }
+                if (Settings.IMP.PATHS.PER_PLAYER_SCHEMATICS && MainUtil.isOtherPlayerFolder(working, f, player.getUniqueId()) && !player.hasPermission("worldedit.schematic.load.other")) {
+                    BBC.NO_PERM.send(player, "worldedit.schematic.load.other");
                     return;
                 }
                 if (format == null) {
@@ -268,7 +275,7 @@ public class SchematicCommands extends MethodCommands {
         } catch (IllegalArgumentException e) {
             player.printError("Unknown filename: " + filename);
         } catch (URISyntaxException | IOException e) {
-            player.printError("File could not be read or it does not exist: " + e.getMessage());
+            player.printError("File could not be read or it does not exist: " + (e instanceof FileSystemException || e instanceof FileNotFoundException ? filename : e.getMessage()));
             log.log(Level.WARNING, "Failed to load a saved clipboard", e);
         } finally {
             if (in != null) {
@@ -292,8 +299,14 @@ public class SchematicCommands extends MethodCommands {
         }
         File working = this.worldEdit.getWorkingDirectoryFile(config.saveDir);
         File dir = !global && Settings.IMP.PATHS.PER_PLAYER_SCHEMATICS ? new File(working, player.getUniqueId().toString()) : working;
+        boolean saveOther = player.hasPermission("worldedit.schematic.save.other");
+        if (global && Settings.IMP.PATHS.PER_PLAYER_SCHEMATICS && !saveOther && !player.hasPermission("worldedit.schematic.save.global")) {
+            BBC.NO_PERM.send(player, "worldedit.schematic.save.global");
+            return;
+        }
+        boolean dialog = filename.startsWith("#");
         if (filename.contains("../")) {
-            if (!player.hasPermission("worldedit.schematic.save.other")) {
+            if (!saveOther) {
                 BBC.NO_PERM.send(player, "worldedit.schematic.save.other");
                 return;
             }
@@ -312,6 +325,21 @@ public class SchematicCommands extends MethodCommands {
                 f = new File(directory, "1." + format.getExtension());
             }
         }
+        if (!dialog) {
+            try {
+                if (!MainUtil.isInSubDirectory(working, f)) {
+                    player.printError("Unknown filename: " + filename);
+                    return;
+                }
+                if (Settings.IMP.PATHS.PER_PLAYER_SCHEMATICS && !saveOther && (global ? MainUtil.isOtherPlayerFolder(working, f, player.getUniqueId()) : !MainUtil.isInSubDirectory(dir, f))) {
+                    BBC.NO_PERM.send(player, "worldedit.schematic.save.other");
+                    return;
+                }
+            } catch (IOException e) {
+                player.printError("Unknown filename: " + filename);
+                return;
+            }
+        }
         final File parent = f.getParentFile();
         if ((parent != null) && !parent.exists()) {
             if (!parent.mkdirs()) {
@@ -324,48 +352,53 @@ public class SchematicCommands extends MethodCommands {
                 }
             }
         }
+        File tmp = null;
         try {
-            if (!f.exists()) {
-                f.createNewFile();
-            }
-            try (FileOutputStream fos = new FileOutputStream(f)) {
-                final ClipboardHolder holder = session.getClipboard();
-                final Clipboard clipboard = holder.getClipboard();
-                final Transform transform = holder.getTransform();
-                final Clipboard target;
+            final ClipboardHolder holder = session.getClipboard();
+            final Clipboard clipboard = holder.getClipboard();
+            final Transform transform = holder.getTransform();
+            final Clipboard target;
 
-                // If we have a transform, bake it into the copy
-                if (!transform.isIdentity()) {
-                    final FlattenedClipboardTransform result = FlattenedClipboardTransform.transform(clipboard, transform, holder.getWorldData());
-                    target = new BlockArrayClipboard(result.getTransformedRegion(), UUID.randomUUID());
-                    target.setOrigin(clipboard.getOrigin());
-                    Operations.completeLegacy(result.copyTo(target));
-                } else {
-                    target = clipboard;
-                }
-                URI uri = null;
-                if (holder instanceof URIClipboardHolder) uri = ((URIClipboardHolder) holder).getURI(clipboard);
-                if (new PlayerSaveClipboardEvent(player, clipboard, uri, f.toURI()).call()) {
-                    try (ClipboardWriter writer = format.getWriter(fos)) {
-                        if (writer instanceof StructureFormat) {
-                            ((StructureFormat) writer).write(target, holder.getWorldData(), player.getName());
-                        } else {
-                            writer.write(target, holder.getWorldData());
-                        }
-                        log.info(player.getName() + " saved " + f.getCanonicalPath());
-                        BBC.SCHEMATIC_SAVED.send(player, filename);
+            // If we have a transform, bake it into the copy
+            if (!transform.isIdentity()) {
+                final FlattenedClipboardTransform result = FlattenedClipboardTransform.transform(clipboard, transform, holder.getWorldData());
+                target = new BlockArrayClipboard(result.getTransformedRegion(), UUID.randomUUID());
+                target.setOrigin(clipboard.getOrigin());
+                Operations.completeLegacy(result.copyTo(target));
+            } else {
+                target = clipboard;
+            }
+            URI uri = null;
+            if (holder instanceof URIClipboardHolder) uri = ((URIClipboardHolder) holder).getURI(clipboard);
+            if (new PlayerSaveClipboardEvent(player, clipboard, uri, f.toURI()).call()) {
+                // Only replace an existing schematic once everything is written
+                tmp = File.createTempFile(".save", ".tmp", f.getAbsoluteFile().getParentFile());
+                try (FileOutputStream fos = new FileOutputStream(tmp); ClipboardWriter writer = format.getWriter(fos)) {
+                    if (writer instanceof StructureFormat) {
+                        ((StructureFormat) writer).write(target, holder.getWorldData(), player.getName());
+                    } else {
+                        writer.write(target, holder.getWorldData());
                     }
-                } else {
-                    BBC.WORLDEDIT_CANCEL_REASON_MANUAL.send(player);
                 }
+                try {
+                    Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException e) {
+                    Files.move(tmp.toPath(), f.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                }
+                log.info(player.getName() + " saved " + f.getCanonicalPath());
+                BBC.SCHEMATIC_SAVED.send(player, filename);
+            } else {
+                BBC.WORLDEDIT_CANCEL_REASON_MANUAL.send(player);
             }
         } catch (IllegalArgumentException e) {
             e.printStackTrace();
             player.printError("Unknown filename: " + filename);
         } catch (IOException e) {
             e.printStackTrace();
-            player.printError("Schematic could not written: " + e.getMessage());
+            player.printError("Schematic could not be written (see console)");
             log.log(Level.WARNING, "Failed to write a saved clipboard", e);
+        } finally {
+            if (tmp != null) tmp.delete();
         }
     }
 
@@ -377,7 +410,7 @@ public class SchematicCommands extends MethodCommands {
         final File dir = Settings.IMP.PATHS.PER_PLAYER_SCHEMATICS ? new File(working, player.getUniqueId().toString()) : working;
         File destDir = new File(dir, args.getString(0));
         if (!MainUtil.isInSubDirectory(working, destDir)) {
-            player.printError("Directory " + destDir + " does not exist!");
+            player.printError("Directory " + args.getString(0) + " does not exist!");
             return;
         }
         if (Settings.IMP.PATHS.PER_PLAYER_SCHEMATICS && !MainUtil.isInSubDirectory(dir, destDir) && !player.hasPermission("worldedit.schematic.move.other")) {
@@ -391,26 +424,29 @@ public class SchematicCommands extends MethodCommands {
             return;
         }
         if (!destDir.exists() && !destDir.mkdirs()) {
-            player.printError("Creation of " + destDir + " failed! (check file permissions)");
+            player.printError("Creation of " + args.getString(0) + " failed! (check file permissions)");
             return;
         }
         for (File source : sources) {
             File destFile = new File(destDir, source.getName());
+            String name = source.getName();
+            if (!MainUtil.isInSubDirectory(working, source)) continue;
             if (destFile.exists()) {
-                BBC.SCHEMATIC_MOVE_EXISTS.send(player, destFile);
+                BBC.SCHEMATIC_MOVE_EXISTS.send(player, name);
                 continue;
             }
-            if (Settings.IMP.PATHS.PER_PLAYER_SCHEMATICS && (!MainUtil.isInSubDirectory(dir, destFile) || !MainUtil.isInSubDirectory(dir, source)) && !player.hasPermission("worldedit.schematic.delete.other")) {
-                BBC.SCHEMATIC_MOVE_FAILED.send(player, destFile, BBC.NO_PERM.f("worldedit.schematic.move.other"));
+            if (Settings.IMP.PATHS.PER_PLAYER_SCHEMATICS && (!MainUtil.isInSubDirectory(dir, destFile) || !MainUtil.isInSubDirectory(dir, source)) && !player.hasPermission("worldedit.schematic.move.other")) {
+                BBC.SCHEMATIC_MOVE_FAILED.send(player, name, BBC.NO_PERM.f("worldedit.schematic.move.other"));
                 continue;
             }
             try {
                 File cached = new File(source.getParentFile(), "." + source.getName() + ".cached");
                 Files.move(source.toPath(), destFile.toPath());
-                if (cached.exists()) Files.move(cached.toPath(), destFile.toPath());
-                BBC.SCHEMATIC_MOVE_SUCCESS.send(player, source, destFile);
+                if (cached.exists()) Files.move(cached.toPath(), new File(destDir, cached.getName()).toPath(), StandardCopyOption.REPLACE_EXISTING);
+                BBC.SCHEMATIC_MOVE_SUCCESS.send(player, name, args.getString(0));
             } catch (IOException e) {
-                throw new RuntimeException(e);
+                log.log(Level.WARNING, "Failed to move a schematic", e);
+                BBC.SCHEMATIC_MOVE_FAILED.send(player, name, "see console");
             }
         }
     }
@@ -437,7 +473,7 @@ public class SchematicCommands extends MethodCommands {
         }
         for (File f : files) {
             if (!MainUtil.isInSubDirectory(working, f) || !f.exists()) {
-                player.printError("Schematic " + filename + " does not exist! (" + f.exists() + "|" + f + "|" + (!MainUtil.isInSubDirectory(working, f)) + ")");
+                player.printError("Schematic " + filename + " does not exist!");
                 continue;
             }
             if (Settings.IMP.PATHS.PER_PLAYER_SCHEMATICS && !MainUtil.isInSubDirectory(dir, f) && !player.hasPermission("worldedit.schematic.delete.other")) {
@@ -459,6 +495,7 @@ public class SchematicCommands extends MethodCommands {
             uris = ((URIClipboardHolder) clipboard).getURIs();
         }
         for (URI uri : uris) {
+            if (!"file".equalsIgnoreCase(uri.getScheme())) continue; // e.g. loaded from the web
             File file = new File(uri);
             if (file.exists()) files.add(file);
         }

@@ -20,6 +20,8 @@ permissions:
     default: true
   fawe.bypass.regions:
     default: false
+  fawe.bypass.nbt:
+    default: op
   fawe.bypass:
     default: false
     children:
