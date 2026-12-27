@@ -17,6 +17,7 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.RandomAccessFile;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -34,17 +35,30 @@ import java.util.zip.InflaterInputStream;
  */
 public class MCAFile {
 
-    private static Field fieldBuf2;
     private static Field fieldBuf3;
 
     static {
         try {
-            fieldBuf2 = InflaterInputStream.class.getDeclaredField("buf");
-            fieldBuf2.setAccessible(true);
             fieldBuf3 = NBTInputStream.class.getDeclaredField("buf");
             fieldBuf3.setAccessible(true);
         } catch (Throwable e) {
             e.printStackTrace();
+        }
+    }
+
+    /**
+     * Inflates using an existing buffer
+     */
+    private static class BufferedInflaterInputStream extends InflaterInputStream {
+        private BufferedInflaterInputStream(InputStream in, byte[] buffer) {
+            super(in, new Inflater(), 1);
+            this.buf = buffer;
+        }
+
+        @Override
+        public void close() throws IOException {
+            super.close();
+            inf.end(); // Only ended by default if it was created by the superclass
         }
     }
 
@@ -323,8 +337,7 @@ public class MCAFile {
         try {
             byte[] data = getChunkCompressedBytes(offset);
             FastByteArrayInputStream bais = new FastByteArrayInputStream(data);
-            InflaterInputStream iis = new InflaterInputStream(bais, new Inflater(), 1);
-            fieldBuf2.set(iis, byteStore2.get());
+            InflaterInputStream iis = new BufferedInflaterInputStream(bais, byteStore2.get());
             BufferedInputStream bis = new BufferedInputStream(iis);
             NBTInputStream nis = new NBTInputStream(bis);
             fieldBuf3.set(nis, byteStore3.get());
@@ -349,8 +362,7 @@ public class MCAFile {
             try {
                 FastByteArrayInputStream nbtIn = new FastByteArrayInputStream(data);
                 FastByteArrayInputStream bais = new FastByteArrayInputStream(data);
-                InflaterInputStream iis = new InflaterInputStream(bais, new Inflater(), 1);
-                fieldBuf2.set(iis, byteStore2.get());
+                InflaterInputStream iis = new BufferedInflaterInputStream(bais, byteStore2.get());
                 BufferedInputStream bis = new BufferedInputStream(iis);
                 NBTInputStream nis = new NBTInputStream(bis);
                 fieldBuf3.set(nis, byteStore3.get());

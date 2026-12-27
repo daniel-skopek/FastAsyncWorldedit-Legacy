@@ -1,5 +1,7 @@
 package com.boydti.fawe.util;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.AccessibleObject;
 import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
@@ -9,9 +11,7 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.*;
 
-import sun.reflect.ConstructorAccessor;
-import sun.reflect.FieldAccessor;
-import sun.reflect.ReflectionFactory;
+import sun.misc.Unsafe;
 
 /**
  * @author DPOH-VAR
@@ -19,6 +19,20 @@ import sun.reflect.ReflectionFactory;
  */
 @SuppressWarnings({"UnusedDeclaration", "rawtypes"})
 public class ReflectionUtils {
+    private static final Unsafe UNSAFE;
+
+    static {
+        Unsafe unsafe = null;
+        try {
+            Field theUnsafe = Unsafe.class.getDeclaredField("theUnsafe");
+            theUnsafe.setAccessible(true);
+            unsafe = (Unsafe) theUnsafe.get(null);
+        } catch (Throwable e) {
+            e.printStackTrace();
+        }
+        UNSAFE = unsafe;
+    }
+
     public static <T> T as(Class<T> t, Object o) {
         return t.isInstance(o) ? t.cast(o) : null;
     }
@@ -105,41 +119,61 @@ public class ReflectionUtils {
         parms[0] = value;
         parms[1] = Integer.valueOf(ordinal);
         System.arraycopy(additionalValues, 0, parms, 2, additionalValues.length);
-        return enumClass.cast(getConstructorAccessor(enumClass, additionalTypes).newInstance(parms));
+        try {
+            return enumClass.cast(getEnumConstructor(enumClass, additionalTypes).invokeWithArguments(parms));
+        } catch (Exception | Error e) {
+            throw e;
+        } catch (Throwable e) {
+            throw new InvocationTargetException(e);
+        }
     }
 
-    private static ConstructorAccessor getConstructorAccessor(Class<?> enumClass,
-                                                              Class<?>[] additionalParameterTypes) throws NoSuchMethodException {
+    /**
+     * Constructor#newInstance refuses to create enums, a method handle does not
+     */
+    private static MethodHandle getEnumConstructor(Class<?> enumClass, Class<?>[] additionalParameterTypes)
+            throws NoSuchMethodException, IllegalAccessException {
         Class<?>[] parameterTypes = new Class[additionalParameterTypes.length + 2];
         parameterTypes[0] = String.class;
         parameterTypes[1] = int.class;
         System.arraycopy(additionalParameterTypes, 0,
                 parameterTypes, 2, additionalParameterTypes.length);
-        return ReflectionFactory.getReflectionFactory().newConstructorAccessor(enumClass.getDeclaredConstructor(parameterTypes));
+        Constructor<?> constructor = enumClass.getDeclaredConstructor(parameterTypes);
+        constructor.setAccessible(true);
+        return MethodHandles.lookup().unreflectConstructor(constructor);
     }
 
+    /**
+     * Set a field, even if it is static final or belongs to a JDK class which is not open to us (Java 9+)
+     */
     public static void setFailsafeFieldValue(Field field, Object target, Object value)
             throws NoSuchFieldException, IllegalAccessException {
-
-        // let's make the field accessible
-        field.setAccessible(true);
-
-        // next we change the modifier in the Field instance to
-        // not be final anymore, thus tricking reflection into
-        // letting us modify the static final field
-        Field modifiersField = Field.class.getDeclaredField("modifiers");
-        modifiersField.setAccessible(true);
-        int modifiers = modifiersField.getInt(field);
-
-        // blank out the final bit in the modifiers int
-        modifiers &= ~Modifier.FINAL;
-        modifiersField.setInt(field, modifiers);
-
-        try {
-            FieldAccessor fa = ReflectionFactory.getReflectionFactory().newFieldAccessor(field, false);
-            fa.set(target, value);
-        } catch (NoSuchMethodError error) {
-            field.set(target, value);
+        int modifiers = field.getModifiers();
+        boolean isStatic = Modifier.isStatic(modifiers);
+        if (!isStatic || !Modifier.isFinal(modifiers)) {
+            try {
+                field.setAccessible(true);
+                field.set(target, value);
+                return;
+            } catch (IllegalAccessException | RuntimeException e) {
+                // Only an inaccessible field is worth another try, not a wrong argument
+                if (e instanceof IllegalArgumentException || e instanceof NullPointerException) throw e;
+            }
+        }
+        // Unsafe does not check anything, a wrong type here would corrupt the heap
+        if (field.getType().isPrimitive()) {
+            throw new IllegalAccessException("Cannot set primitive field: " + field);
+        }
+        if (value != null && !field.getType().isInstance(value)) {
+            throw new IllegalArgumentException("Cannot set " + field + " to " + value.getClass());
+        }
+        if (!isStatic && !field.getDeclaringClass().isInstance(target)) {
+            throw new IllegalArgumentException("Not an instance of " + field.getDeclaringClass() + ": " + target);
+        }
+        if (isStatic) {
+            UNSAFE.putObjectVolatile(UNSAFE.staticFieldBase(field), UNSAFE.staticFieldOffset(field), value);
+        } else {
+            UNSAFE.putObjectVolatile(target, UNSAFE.objectFieldOffset(field), value);
         }
     }
 
@@ -147,7 +181,6 @@ public class ReflectionUtils {
             throws NoSuchFieldException, IllegalAccessException {
         for (Field field : Class.class.getDeclaredFields()) {
             if (field.getName().contains(fieldName)) {
-                AccessibleObject.setAccessible(new Field[]{field}, true);
                 setFailsafeFieldValue(field, enumClass, null);
                 break;
             }
@@ -160,32 +193,34 @@ public class ReflectionUtils {
         blankField(enumClass, "enumConstants"); // IBM JDK
     }
 
-    private static Class<?> UNMODIFIABLE_MAP = Collections.unmodifiableMap(Collections.EMPTY_MAP).getClass();
+    private static final Class<?> UNMODIFIABLE_MAP = Collections.unmodifiableMap(Collections.EMPTY_MAP).getClass();
+    private static final Class<?> UNMODIFIABLE_LIST = Collections.unmodifiableList(new LinkedList<>()).getClass();
+    private static final long UNMODIFIABLE_MAP_OFFSET = getOffset(UNMODIFIABLE_MAP, "m");
+    private static final long UNMODIFIABLE_LIST_OFFSET = getOffset(UNMODIFIABLE_LIST, "list");
 
-    public static <T, V> Map<T, V> getMap(Map<T, V> map) {
+    private static long getOffset(Class<?> clazz, String fieldName) {
         try {
-            Class<? extends Map> clazz = map.getClass();
-            if (clazz != UNMODIFIABLE_MAP) return map;
-            Field m = clazz.getDeclaredField("m");
-            m.setAccessible(true);
-            return (Map<T, V>) m.get(map);
+            return UNSAFE.objectFieldOffset(clazz.getDeclaredField(fieldName));
         } catch (Throwable e) {
-            MainUtil.handleError(e);
-            return map;
+            e.printStackTrace();
+            return Unsafe.INVALID_FIELD_OFFSET;
         }
     }
 
+    /**
+     * Get the modifiable map behind an unmodifiable one
+     */
+    public static <T, V> Map<T, V> getMap(Map<T, V> map) {
+        if (map == null || map.getClass() != UNMODIFIABLE_MAP || UNMODIFIABLE_MAP_OFFSET == Unsafe.INVALID_FIELD_OFFSET) return map;
+        return (Map<T, V>) UNSAFE.getObject(map, UNMODIFIABLE_MAP_OFFSET);
+    }
+
+    /**
+     * Get the modifiable list behind an unmodifiable one
+     */
     public static <T> List<T> getList(List<T> list) {
-        try {
-            Class<? extends List> clazz = (Class<? extends List>) Class.forName("java.util.Collections$UnmodifiableList");
-            if (!clazz.isInstance(list)) return list;
-            Field m = clazz.getDeclaredField("list");
-            m.setAccessible(true);
-            return (List<T>) m.get(list);
-        } catch (Throwable e) {
-            MainUtil.handleError(e);
-            return list;
-        }
+        if (!UNMODIFIABLE_LIST.isInstance(list) || UNMODIFIABLE_LIST_OFFSET == Unsafe.INVALID_FIELD_OFFSET) return list;
+        return (List<T>) UNSAFE.getObject(list, UNMODIFIABLE_LIST_OFFSET);
     }
 
     public static Object getHandle(final Object wrapper) {

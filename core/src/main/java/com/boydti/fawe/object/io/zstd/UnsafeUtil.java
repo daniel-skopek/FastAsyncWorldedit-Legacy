@@ -35,7 +35,7 @@ import java.nio.Buffer;
 final class UnsafeUtil
 {
     public static final Unsafe UNSAFE;
-    private static final Field ADDRESS_ACCESSOR;
+    private static final long ADDRESS_OFFSET;
 
     private UnsafeUtil() {}
 
@@ -50,9 +50,8 @@ final class UnsafeUtil
         }
 
         try {
-            Field field = Buffer.class.getDeclaredField("address");
-            field.setAccessible(true);
-            ADDRESS_ACCESSOR = field;
+            // java.nio is not open to us on Java 9+, so read the field by offset
+            ADDRESS_OFFSET = UNSAFE.objectFieldOffset(Buffer.class.getDeclaredField("address"));
         }
         catch (Exception e) {
             throw new RuntimeException(e);
@@ -61,11 +60,6 @@ final class UnsafeUtil
 
     public static long getAddress(Buffer buffer)
     {
-        try {
-            return (long) ADDRESS_ACCESSOR.get(buffer);
-        }
-        catch (IllegalAccessException e) {
-            throw new RuntimeException(e);
-        }
+        return UNSAFE.getLong(buffer, ADDRESS_OFFSET);
     }
 }

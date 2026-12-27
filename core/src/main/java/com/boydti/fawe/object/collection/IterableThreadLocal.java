@@ -39,15 +39,34 @@ public abstract class IterableThreadLocal<T> extends ThreadLocal<T> implements I
         IterableThreadLocal.clean(this);
     }
 
+    private static final Field THREAD_LOCALS = getThreadLocalsField();
+
+    private static Field getThreadLocalsField() {
+        try {
+            Field field = Thread.class.getDeclaredField("threadLocals");
+            field.setAccessible(true);
+            return field;
+        } catch (Exception inaccessible) {
+            return null; // java.lang is not open to us on Java 9+
+        }
+    }
+
+    /**
+     * Remove the value from all threads<br>
+     * - If other threads are not accessible (Java 9+) only the current one is cleaned.
+     *   The rest is expunged by the JVM once the ThreadLocal is garbage collected or the thread ends
+     */
     public static void clean(ThreadLocal instance) {
+        if (THREAD_LOCALS == null) {
+            instance.remove();
+            return;
+        }
         try {
             Thread[] threads = MainUtil.getThreads();
-            Field tl = Thread.class.getDeclaredField("threadLocals");
-            tl.setAccessible(true);
             Method methodRemove = null;
             for (Thread thread : threads) {
                 if (thread != null) {
-                    Object tlm = tl.get(thread);
+                    Object tlm = THREAD_LOCALS.get(thread);
                     if (tlm != null) {
                         if (methodRemove == null) {
                             methodRemove = tlm.getClass().getDeclaredMethod("remove", ThreadLocal.class);
