@@ -66,6 +66,9 @@ public class StructureFormat implements ClipboardReader, ClipboardWriter {
         int width = size.getInt(0);
         int height = size.getInt(1);
         int length = size.getInt(2);
+        if (width <= 0 || height <= 0 || length <= 0) {
+            throw new IOException("Invalid size: " + width + "x" + height + "x" + length);
+        }
 
         // Init clipboard
         Vector origin = new Vector(0, 0, 0);

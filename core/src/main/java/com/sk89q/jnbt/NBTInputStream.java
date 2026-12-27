@@ -19,6 +19,8 @@
 
 package com.sk89q.jnbt;
 
+import java.util.Arrays;
+import com.boydti.fawe.jnbt.NBTLimitException;
 import com.boydti.fawe.jnbt.NBTStreamer;
 import com.boydti.fawe.object.RunnableVal2;
 import java.io.Closeable;
@@ -42,7 +44,19 @@ import java.util.Map;
  */
 public final class NBTInputStream implements Closeable {
 
+    /**
+     * The maximum depth of nested lists and compounds (same as minecraft)
+     */
+    private static final int MAX_DEPTH = 512;
+    /**
+     * The (estimated) memory which the tags returned by a single read can use
+     */
+    private static final long MAX_BYTES = Math.max(256L << 20, Runtime.getRuntime().maxMemory() >> 1);
+    private static final int TAG_BYTES = 64;
+    private static final int MAX_CHUNK = 1 << 20;
+
     private final DataInput is;
+    private long remaining = MAX_BYTES;
 
     /**
      * Creates a new {@code NBTInputStream}, which will source its data
@@ -70,6 +84,7 @@ public final class NBTInputStream implements Closeable {
      * @throws IOException if an I/O error occurs.
      */
     public NamedTag readNamedTag() throws IOException {
+        remaining = MAX_BYTES;
         return readNamedTag(0);
     }
 
@@ -80,6 +95,7 @@ public final class NBTInputStream implements Closeable {
      * @throws IOException if an I/O error occurs.
      */
     public NamedData readNamedData() throws IOException {
+        remaining = MAX_BYTES;
         return readNamedData(0);
     }
 
@@ -92,7 +108,7 @@ public final class NBTInputStream implements Closeable {
      */
     private NamedTag readNamedTag(int depth) throws IOException {
         int type = is.readByte();
-        return new NamedTag(readNamedTagName(type), readTagPayload(type, depth));
+        return new NamedTag(readNamedTagName(type), readPayload(type, depth));
     }
 
     private NamedData readNamedData(int depth) throws IOException {
@@ -101,16 +117,19 @@ public final class NBTInputStream implements Closeable {
     }
 
     public Tag readTag() throws IOException {
+        remaining = MAX_BYTES;
         int type = is.readByte();
-        return readTagPayload(type, 0);
+        return readPayload(type, 0);
     }
 
     public Object readData() throws IOException {
+        remaining = MAX_BYTES;
         int type = is.readByte();
         return readDataPayload(type, 0);
     }
 
     public void readNamedTagLazy(RunnableVal2<String, RunnableVal2> getReader) throws IOException {
+        remaining = MAX_BYTES;
         int type = is.readByte();
         String name = readNamedTagName(type);
         RunnableVal2 reader = getReader.runAndGet(name, null).value2;
@@ -130,6 +149,65 @@ public final class NBTInputStream implements Closeable {
             return new String(nameBytes, NBTConstants.CHARSET);
         } else {
             return "";
+        }
+    }
+
+    private void use(long bytes) throws IOException {
+        if ((remaining -= bytes) < 0) {
+            throw new NBTLimitException("The NBT data is too large");
+        }
+    }
+
+    private int checkDepth(int depth) throws IOException {
+        if (depth > MAX_DEPTH) {
+            throw new NBTLimitException("The NBT data is nested too deep");
+        }
+        return depth;
+    }
+
+    private int readLength() throws IOException {
+        int length = is.readInt();
+        if (length < 0) {
+            throw new IOException("Invalid array length: " + length);
+        }
+        return length;
+    }
+
+    private String readString() throws IOException {
+        int length = is.readUnsignedShort();
+        use(length * 2);
+        byte[] bytes = new byte[length];
+        is.readFully(bytes);
+        return new String(bytes, NBTConstants.CHARSET);
+    }
+
+    /**
+     * The length isn't trusted: The array only grows if there is data for it
+     */
+    private byte[] readByteArray() throws IOException {
+        int length = readLength();
+        use(length);
+        byte[] bytes = new byte[Math.min(length, MAX_CHUNK)];
+        int index = 0;
+        while (true) {
+            is.readFully(bytes, index, bytes.length - index);
+            index = bytes.length;
+            if (index == length) return bytes;
+            bytes = Arrays.copyOf(bytes, (int) Math.min(length, index * 2L));
+        }
+    }
+
+    private int[] readIntArray() throws IOException {
+        int length = readLength();
+        use(length * 4L);
+        int[] data = new int[Math.min(length, MAX_CHUNK)];
+        int index = 0;
+        while (true) {
+            for (; index < data.length; index++) {
+                data[index] = is.readInt();
+            }
+            if (index == length) return data;
+            data = Arrays.copyOf(data, (int) Math.min(length, index * 2L));
         }
     }
 
@@ -158,12 +236,12 @@ public final class NBTInputStream implements Closeable {
                 is.skipBytes(8);
                 return;
             case NBTConstants.TYPE_STRING:
-                int length = is.readShort();
+                int length = is.readUnsignedShort();
                 is.skipBytes(length);
                 return;
             case NBTConstants.TYPE_BYTE_ARRAY:
                 RunnableVal2 reader = getReader.runAndGet(node + ".?", null).value2;
-                length = is.readInt();
+                length = readLength();
                 if (reader != null) {
                     reader.run(length, NBTConstants.TYPE_BYTE);
                 }
@@ -221,13 +299,16 @@ public final class NBTInputStream implements Closeable {
                     childType = NBTConstants.TYPE_COMPOUND;
                 }
                 length = is.readInt();
+                if (childType == NBTConstants.TYPE_END && length > 0) {
+                    throw new IOException("Missing type of list");
+                }
                 reader = getReader.runAndGet(node + ".?", null).value2;
                 if (reader != null) {
                     reader.run(length, childType);
                 }
                 node += ".#";
                 reader = getReader.runAndGet(node, null).value2;
-                depth++;
+                depth = checkDepth(depth + 1);
                 if (reader == null) {
                     for (int i = 0; i < length; ++i) {
                         readTagPaylodLazy(childType, depth, node, getReader);
@@ -235,11 +316,11 @@ public final class NBTInputStream implements Closeable {
                     return;
                 }
                 for (int i = 0; i < length; ++i) {
-                    reader.run(i, readTagPayload(childType, depth));
+                    reader.run(i, readPayload(childType, depth));
                 }
                 return;
             case NBTConstants.TYPE_COMPOUND:
-                depth++;
+                depth = checkDepth(depth + 1);
                 // 3
                 for (int i = 0; ; i++) {
                     childType = is.readByte();
@@ -256,14 +337,16 @@ public final class NBTInputStream implements Closeable {
                     reader.run(i, readTagPaylodRaw(childType, depth));
                 }
             case NBTConstants.TYPE_INT_ARRAY:
-                length = is.readInt();
+                length = readLength();
                 reader = getReader.runAndGet(node + ".?", null).value2;
                 if (reader != null) {
                     reader.run(length, NBTConstants.TYPE_INT);
                 }
                 reader = getReader.runAndGet(node + ".#", null).value2;
                 if (reader == null) {
-                    is.skipBytes(length << 2);
+                    for (int i = 0; i < length; i++) {
+                        is.readInt();
+                    }
                     return;
                 }
                 if (reader instanceof NBTStreamer.ByteReader) {
@@ -305,6 +388,7 @@ public final class NBTInputStream implements Closeable {
     }
 
     private Object readTagPaylodRaw(int type, int depth) throws IOException {
+        use(TAG_BYTES);
         switch (type) {
             case NBTConstants.TYPE_END:
                 if (depth == 0) {
@@ -326,24 +410,20 @@ public final class NBTInputStream implements Closeable {
             case NBTConstants.TYPE_DOUBLE:
                 return (is.readDouble());
             case NBTConstants.TYPE_BYTE_ARRAY:
-                int length = is.readInt();
-                byte[] bytes = new byte[length];
-                is.readFully(bytes);
+                byte[] bytes = readByteArray();
                 return (bytes);
             case NBTConstants.TYPE_STRING:
-                length = is.readShort();
-                bytes = new byte[length];
-                is.readFully(bytes);
-                return (new String(bytes, NBTConstants.CHARSET));
+                return (readString());
             case NBTConstants.TYPE_LIST:
                 int childType = is.readByte();
                 if (childType == NBTConstants.TYPE_LIST) {
                     childType = NBTConstants.TYPE_COMPOUND;
                 }
-                length = is.readInt();
+                checkDepth(depth);
+                int length = is.readInt();
                 List<Tag> tagList = new ArrayList<Tag>();
                 for (int i = 0; i < length; ++i) {
-                    Tag tag = readTagPayload(childType, depth + 1);
+                    Tag tag = readPayload(childType, depth + 1);
                     if (tag instanceof EndTag) {
                         throw new IOException("TAG_End not permitted in a list.");
                     }
@@ -351,6 +431,7 @@ public final class NBTInputStream implements Closeable {
                 }
                 return (tagList);
             case NBTConstants.TYPE_COMPOUND:
+                checkDepth(depth);
                 Map<String, Tag> tagMap = new HashMap<String, Tag>();
                 while (true) {
                     NamedTag namedTag = readNamedTag(depth + 1);
@@ -363,20 +444,7 @@ public final class NBTInputStream implements Closeable {
                 }
                 return (tagMap);
             case NBTConstants.TYPE_INT_ARRAY:
-                length = is.readInt();
-                int[] data = new int[length];
-                if (buf == null) {
-                    buf = new byte[1024];
-                }
-                int index = 0;
-                while (length > 0) {
-                    int toRead = Math.min(length << 2, buf.length);
-                    is.readFully(buf, 0, toRead);
-                    for (int i = 0; i < toRead; i += 4, index++) {
-                        data[index] = ((buf[i] << 24) + (buf[i + 1] << 16) + (buf[i + 2] << 8) + (buf[i + 3] << 0));
-                    }
-                    length -= toRead;
-                }
+                int[] data = readIntArray();
                 return (data);
             default:
                 throw new IOException("Invalid tag type: " + type + ".");
@@ -384,6 +452,7 @@ public final class NBTInputStream implements Closeable {
     }
 
     public Object readDataPayload(int type, int depth) throws IOException {
+        use(TAG_BYTES);
         switch (type) {
             case NBTConstants.TYPE_END:
                 if (depth == 0) {
@@ -405,21 +474,17 @@ public final class NBTInputStream implements Closeable {
             case NBTConstants.TYPE_DOUBLE:
                 return is.readDouble();
             case NBTConstants.TYPE_BYTE_ARRAY:
-                int length = is.readInt();
-                byte[] bytes = new byte[length];
-                is.readFully(bytes);
+                byte[] bytes = readByteArray();
                 return bytes;
             case NBTConstants.TYPE_STRING:
-                length = is.readShort();
-                bytes = new byte[length];
-                is.readFully(bytes);
-                return new String(bytes, NBTConstants.CHARSET);
+                return readString();
             case NBTConstants.TYPE_LIST:
                 int childType = is.readByte();
                 if (childType == NBTConstants.TYPE_LIST) {
                     childType = NBTConstants.TYPE_COMPOUND;
                 }
-                length = is.readInt();
+                checkDepth(depth);
+                int length = is.readInt();
                 ArrayList<Object> list = new ArrayList<>();
                 for (int i = 0; i < length; ++i) {
                     Object obj = readDataPayload(childType, depth + 1);
@@ -431,6 +496,7 @@ public final class NBTInputStream implements Closeable {
 
                 return list;
             case NBTConstants.TYPE_COMPOUND:
+                checkDepth(depth);
                 Map<String, Object> map = new HashMap<>();
                 while (true) {
                     int newType = is.readByte();
@@ -445,11 +511,7 @@ public final class NBTInputStream implements Closeable {
 
                 return map;
             case NBTConstants.TYPE_INT_ARRAY:
-                length = is.readInt();
-                int[] data = new int[length];
-                for (int i = 0; i < length; i++) {
-                    data[i] = is.readInt();
-                }
+                int[] data = readIntArray();
                 return data;
             default:
                 throw new IOException("Invalid tag type: " + type + ".");
@@ -465,6 +527,12 @@ public final class NBTInputStream implements Closeable {
      * @throws IOException if an I/O error occurs.
      */
     public Tag readTagPayload(int type, int depth) throws IOException {
+        if (depth == 0) remaining = MAX_BYTES;
+        return readPayload(type, depth);
+    }
+
+    private Tag readPayload(int type, int depth) throws IOException {
+        use(TAG_BYTES);
         switch (type) {
             case NBTConstants.TYPE_END:
                 if (depth == 0) {
@@ -486,24 +554,20 @@ public final class NBTInputStream implements Closeable {
             case NBTConstants.TYPE_DOUBLE:
                 return new DoubleTag(is.readDouble());
             case NBTConstants.TYPE_BYTE_ARRAY:
-                int length = is.readInt();
-                byte[] bytes = new byte[length];
-                is.readFully(bytes);
+                byte[] bytes = readByteArray();
                 return new ByteArrayTag(bytes);
             case NBTConstants.TYPE_STRING:
-                length = is.readShort();
-                bytes = new byte[length];
-                is.readFully(bytes);
-                return new StringTag(new String(bytes, NBTConstants.CHARSET));
+                return new StringTag(readString());
             case NBTConstants.TYPE_LIST:
                 int childType = is.readByte();
                 if (childType == NBTConstants.TYPE_LIST) {
                     childType = NBTConstants.TYPE_COMPOUND;
                 }
-                length = is.readInt();
+                checkDepth(depth);
+                int length = is.readInt();
                 List<Tag> tagList = new ArrayList<Tag>();
                 for (int i = 0; i < length; ++i) {
-                    Tag tag = readTagPayload(childType, depth + 1);
+                    Tag tag = readPayload(childType, depth + 1);
                     if (tag instanceof EndTag) {
                         throw new IOException("TAG_End not permitted in a list.");
                     }
@@ -512,6 +576,7 @@ public final class NBTInputStream implements Closeable {
 
                 return new ListTag(NBTUtils.getTypeClass(childType), tagList);
             case NBTConstants.TYPE_COMPOUND:
+                checkDepth(depth);
                 Map<String, Tag> tagMap = new HashMap<String, Tag>();
                 while (true) {
                     NamedTag namedTag = readNamedTag(depth + 1);
@@ -525,11 +590,7 @@ public final class NBTInputStream implements Closeable {
 
                 return new CompoundTag(tagMap);
             case NBTConstants.TYPE_INT_ARRAY:
-                length = is.readInt();
-                int[] data = new int[length];
-                for (int i = 0; i < length; i++) {
-                    data[i] = is.readInt();
-                }
+                int[] data = readIntArray();
                 return new IntArrayTag(data);
             default:
                 throw new IOException("Invalid tag type: " + type + ".");

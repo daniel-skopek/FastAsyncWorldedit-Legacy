@@ -21,6 +21,15 @@ import javax.annotation.Nullable;
 import static com.google.common.base.Preconditions.checkNotNull;
 
 public abstract class FaweClipboard {
+    /**
+     * Check that the volume isn't more than a clipboard can hold (or negative due to an overflow)
+     */
+    protected static void checkSize(long width, long height, long length, long maxVolume) {
+        if (width < 0 || height < 0 || length < 0 || width * length > maxVolume || width * length * height > maxVolume) {
+            throw new IllegalArgumentException("The clipboard is too large: " + width + "x" + height + "x" + length);
+        }
+    }
+
     public abstract BaseBlock getBlock(int x, int y, int z);
 
     public abstract boolean setBlock(int x, int y, int z, BaseBlock block);

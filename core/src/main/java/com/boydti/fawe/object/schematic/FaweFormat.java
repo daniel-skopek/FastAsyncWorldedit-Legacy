@@ -108,6 +108,9 @@ public class FaweFormat implements ClipboardReader, ClipboardWriter {
             int width = in.readUnsignedShort();
             int height = in.readUnsignedShort();
             int length = in.readUnsignedShort();
+            if (width == 0 || height == 0 || length == 0) {
+                throw new IOException("Invalid size: " + width + "x" + height + "x" + length);
+            }
             ox = in.readShort();
             oy = in.readShort();
             oz = in.readShort();

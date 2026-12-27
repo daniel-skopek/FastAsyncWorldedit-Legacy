@@ -103,19 +103,19 @@ public class CorruptSchematicStreamer {
             match("Width", new CorruptSchematicStreamer.CorruptReader() {
                 @Override
                 public void run(DataInputStream in) throws IOException {
-                    width.set(in.readShort());
+                    width.set(in.readUnsignedShort());
                 }
             });
             match("Height", new CorruptSchematicStreamer.CorruptReader() {
                 @Override
                 public void run(DataInputStream in) throws IOException {
-                    height.set(in.readShort());
+                    height.set(in.readUnsignedShort());
                 }
             });
             match("Length", new CorruptSchematicStreamer.CorruptReader() {
                 @Override
                 public void run(DataInputStream in) throws IOException {
-                    length.set(in.readShort());
+                    length.set(in.readUnsignedShort());
                 }
             });
             match("WEOffsetX", new CorruptSchematicStreamer.CorruptReader() {
@@ -161,7 +161,9 @@ public class CorruptSchematicStreamer {
                     volume.set(length);
                     setupClipboard();
                     for (int i = 0; i < length; i++) {
-                        fc.setId(i, in.read());
+                        int value = in.read();
+                        if (value == -1) break;
+                        fc.setId(i, value);
                     }
                 }
             });
@@ -172,7 +174,9 @@ public class CorruptSchematicStreamer {
                     volume.set(length);
                     setupClipboard();
                     for (int i = 0; i < length; i++) {
-                        fc.setData(i, in.read());
+                        int value = in.read();
+                        if (value == -1) break;
+                        fc.setData(i, value);
                     }
                 }
             });
@@ -189,6 +193,7 @@ public class CorruptSchematicStreamer {
                     if (expected == length * 2) {
                         for (int i = 0; i < length; i++) {
                             int value = in.read();
+                            if (value == -1) break;
                             int first = value & 0x0F;
                             int second = (value & 0xF0) >> 4;
                             int gIndex = i << 1;
@@ -198,6 +203,7 @@ public class CorruptSchematicStreamer {
                     } else {
                         for (int i = 0; i < length; i++) {
                             int value = in.read();
+                            if (value == -1) break;
                             if (value != 0) fc.setAdd(i, value);
                         }
                     }
@@ -208,11 +214,16 @@ public class CorruptSchematicStreamer {
                 public void run(DataInputStream in) throws IOException {
                     int length = in.readInt();
                     for (int i = 0; i < length; i++) {
-                        fc.setBiome(i, in.read());
+                        int value = in.read();
+                        if (value == -1) break;
+                        fc.setBiome(i, value);
                     }
                 }
             });
-            Vector dimensions = guessDimensions(volume.get(), width.get(), height.get(), length.get());
+            if (fc == null) {
+                throw new IllegalArgumentException("No blocks found");
+            }
+            Vector dimensions = fc.getDimensions();
             Vector min = new Vector(originX.get(), originY.get(), originZ.get());
             Vector offset = new Vector(offsetX.get(), offsetY.get(), offsetZ.get());
             Vector origin = min.subtract(offset);
@@ -267,16 +278,16 @@ public class CorruptSchematicStreamer {
         if (volume == 0) {
             return new Vector(width, height, length);
         }
-        if (volume == width * height * length) {
+        if (volume == (long) width * height * length) {
             return new Vector(width, height, length);
         }
-        if (width == 0 && height != 0 && length != 0 && volume % (height * length) == 0 && height * length <= volume) {
+        if (width == 0 && height != 0 && length != 0 && (long) height * length <= volume && volume % (height * length) == 0) {
             return new Vector(volume / (height * length), height, length);
         }
-        if (height == 0 && width != 0 && length != 0 && volume % (width * length) == 0 && width * length <= volume) {
+        if (height == 0 && width != 0 && length != 0 && (long) width * length <= volume && volume % (width * length) == 0) {
             return new Vector(width, volume / (width * length), length);
         }
-        if (length == 0 && height != 0 && width != 0 && volume % (height * width) == 0 && height * width <= volume) {
+        if (length == 0 && height != 0 && width != 0 && (long) height * width <= volume && volume % (height * width) == 0) {
             return new Vector(width, height, volume / (width * height));
         }
         List<Integer> factors = new ArrayList<>();
@@ -292,7 +303,7 @@ public class CorruptSchematicStreamer {
             int xValue = factors.get(x);
             for (int y = 0; y < factors.size(); y++) {
                 int yValue = factors.get(y);
-                long area = xValue * yValue;
+                long area = (long) xValue * yValue;
                 if (volume % area == 0) {
                     int z = (int) (volume / area);
                     int max = Math.max(Math.max(xValue, yValue), z);

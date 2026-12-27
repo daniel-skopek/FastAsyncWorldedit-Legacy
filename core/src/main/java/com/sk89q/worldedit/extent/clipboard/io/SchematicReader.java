@@ -19,6 +19,7 @@
 
 package com.sk89q.worldedit.extent.clipboard.io;
 
+import com.boydti.fawe.jnbt.NBTLimitException;
 import com.boydti.fawe.Fawe;
 import com.boydti.fawe.jnbt.CorruptSchematicStreamer;
 import com.boydti.fawe.jnbt.SchematicStreamer;
@@ -68,10 +69,16 @@ public class SchematicReader implements ClipboardReader {
     public Clipboard read(WorldData data, final UUID clipboardId) throws IOException {
         try {
             return new SchematicStreamer(inputStream, clipboardId).getClipboard();
+        } catch (NBTLimitException e) {
+            throw e;
         } catch (Exception e) {
             Fawe.debug("Input is corrupt!");
             e.printStackTrace();
-            return new CorruptSchematicStreamer(rootStream, clipboardId).recover();
+            try {
+                return new CorruptSchematicStreamer(rootStream, clipboardId).recover();
+            } catch (RuntimeException e2) {
+                throw new IOException("Invalid schematic: " + e2.getMessage(), e2);
+            }
         }
     }
 

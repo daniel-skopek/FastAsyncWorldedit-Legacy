@@ -52,6 +52,8 @@ public class DiskOptimizedClipboard extends FaweClipboard implements Closeable {
     protected int area;
     protected int volume;
 
+    private static final long MAX_VOLUME = (Integer.MAX_VALUE - HEADER_SIZE) >> 1;
+
     private final HashMap<IntegerTrio, CompoundTag> nbtMap;
     private final HashSet<ClipboardEntity> entities;
     private final File file;
@@ -77,6 +79,7 @@ public class DiskOptimizedClipboard extends FaweClipboard implements Closeable {
             width = (int) mbb.getChar(2);
             height = (int) mbb.getChar(4);
             length = (int) mbb.getChar(6);
+            checkSize(width, height, length, Math.min(MAX_VOLUME, (braf.length() - HEADER_SIZE) >> 1));
             area = width * length;
             this.volume = length * width * height;
 
@@ -102,6 +105,9 @@ public class DiskOptimizedClipboard extends FaweClipboard implements Closeable {
 
     private boolean initBiome() {
         if (!hasBiomes) {
+            if (HEADER_SIZE + ((long) volume << 1) + area > Integer.MAX_VALUE) {
+                return false;
+            }
             try {
                 hasBiomes = true;
                 close();
@@ -186,6 +192,7 @@ public class DiskOptimizedClipboard extends FaweClipboard implements Closeable {
             nbtMap = new HashMap<>();
             entities = new HashSet<>();
             this.file = file;
+            checkSize(width, height, length, MAX_VOLUME);
             this.width = width;
             this.height = height;
             this.length = length;
@@ -232,12 +239,13 @@ public class DiskOptimizedClipboard extends FaweClipboard implements Closeable {
     @Override
     public void setDimensions(Vector dimensions) {
         try {
+            checkSize(dimensions.getBlockX(), dimensions.getBlockY(), dimensions.getBlockZ(), MAX_VOLUME);
             width = dimensions.getBlockX();
             height = dimensions.getBlockY();
             length = dimensions.getBlockZ();
             area = width * length;
             volume = width * length * height;
-            long size = width * height * length * 2l + HEADER_SIZE + (hasBiomes() ? area : 0);
+            long size = volume * 2l + HEADER_SIZE + (hasBiomes() ? area : 0);
             if (braf.length() < size) {
                 close();
                 this.braf = new RandomAccessFile(file, "rw");

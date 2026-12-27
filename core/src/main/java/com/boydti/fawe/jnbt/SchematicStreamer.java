@@ -36,7 +36,7 @@ public class SchematicStreamer extends NBTStreamer {
         NBTStreamReader initializer2 = new NBTStreamReader<Integer, Integer>() {
             @Override
             public void run(Integer length, Integer type) {
-                setupClipboard(length*2);
+                setupClipboard((int) Math.min(length * 2L, Integer.MAX_VALUE));
             }
         };
         addReader("Schematic.Blocks.?", initializer);
@@ -75,7 +75,7 @@ public class SchematicStreamer extends NBTStreamer {
         NBTStreamReader<Integer, Integer> initializer23 = new NBTStreamReader<Integer, Integer>() {
             @Override
             public void run(Integer value1, Integer value2) {
-                if (fc == null) setupClipboard(length * width * height);
+                if (fc == null) setupClipboard((int) Math.min((long) length * width * height, Integer.MAX_VALUE));
             }
         };
         addReader("Schematic.AWEBiomes.?", initializer23);
@@ -119,19 +119,19 @@ public class SchematicStreamer extends NBTStreamer {
         addReader("Schematic.Height", new RunnableVal2<Integer, Short>() {
             @Override
             public void run(Integer index, Short value) {
-                height = (value);
+                height = (value & 0xFFFF);
             }
         });
         addReader("Schematic.Width", new RunnableVal2<Integer, Short>() {
             @Override
             public void run(Integer index, Short value) {
-                width = (value);
+                width = (value & 0xFFFF);
             }
         });
         addReader("Schematic.Length", new RunnableVal2<Integer, Short>() {
             @Override
             public void run(Integer index, Short value) {
-                length = (value);
+                length = (value & 0xFFFF);
             }
         });
         addReader("Schematic.WEOriginX", new RunnableVal2<Integer, Integer>() {
@@ -224,10 +224,18 @@ public class SchematicStreamer extends NBTStreamer {
             addDimensionReaders();
             addBlockReaders();
             readFully();
+            if (fc == null) {
+                throw new IOException("The schematic doesn't have any blocks");
+            }
             Vector min = new Vector(originX, originY, originZ);
             Vector offset = new Vector(offsetX, offsetY, offsetZ);
             Vector origin = min.subtract(offset);
             Vector dimensions = new Vector(width, height, length);
+            Vector declared = fc.getDimensions();
+            long volume = (long) declared.getX() * declared.getBlockY() * declared.getBlockZ();
+            if (width == 0 || height == 0 || length == 0 || (volume != 0 && (long) width * height * length > volume)) {
+                throw new IOException("Invalid dimensions: " + width + "x" + height + "x" + length + " (" + volume + " blocks)");
+            }
             fc.setDimensions(dimensions);
             CuboidRegion region = new CuboidRegion(min, min.add(width, height, length).subtract(Vector.ONE));
             clipboard.init(region, fc);

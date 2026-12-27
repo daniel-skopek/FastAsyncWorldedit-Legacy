@@ -65,6 +65,7 @@ public class MemoryOptimizedClipboard extends FaweClipboard {
     }
 
     public MemoryOptimizedClipboard(int width, int height, int length, int compressionLevel) {
+        checkSize(width, height, length, Integer.MAX_VALUE - 8);
         this.width = width;
         this.height = height;
         this.length = length;
@@ -198,6 +199,7 @@ public class MemoryOptimizedClipboard extends FaweClipboard {
 
     @Override
     public void setDimensions(Vector dimensions) {
+        checkSize(dimensions.getBlockX(), dimensions.getBlockY(), dimensions.getBlockZ(), Integer.MAX_VALUE - 8);
         width = dimensions.getBlockX();
         height = dimensions.getBlockY();
         length = dimensions.getBlockZ();
