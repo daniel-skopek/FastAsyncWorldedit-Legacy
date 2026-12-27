@@ -1,5 +1,7 @@
 package com.boydti.fawe.util;
 
+import java.util.stream.Collectors;
+import java.util.regex.Pattern;
 import com.boydti.fawe.Fawe;
 import com.google.common.base.Charsets;
 import com.google.gson.JsonObject;
@@ -86,28 +88,13 @@ public final class IncendoPaster {
      * @return compiled JSON string
      */
     private String toJsonString() {
-        final StringBuilder builder = new StringBuilder("{\n");
-        builder.append("\"paste_application\": \"").append(this.pasteApplication).append("\",\n\"files\": \"");
-        Iterator<PasteFile> fileIterator = this.files.iterator();
-        while (fileIterator.hasNext()) {
-            final PasteFile file = fileIterator.next();
-            builder.append(file.getFileName());
-            if (fileIterator.hasNext()) {
-                builder.append(",");
-            }
+        final JsonObject json = new JsonObject();
+        json.addProperty("paste_application", this.pasteApplication);
+        json.addProperty("files", this.files.stream().map(PasteFile::getFileName).collect(Collectors.joining(",")));
+        for (final PasteFile file : this.files) {
+            json.addProperty("file-" + file.getFileName(), redact(file.getContent()));
         }
-        builder.append("\",\n");
-        fileIterator = this.files.iterator();
-        while (fileIterator.hasNext()) {
-            final PasteFile file = fileIterator.next();
-            builder.append("\"file-").append(file.getFileName()).append("\": \"")
-                    .append(file.getContent().replaceAll("\"", "\\\\\"")).append("\"");
-            if (fileIterator.hasNext()) {
-                builder.append(",\n");
-            }
-        }
-        builder.append("\n}");
-        return builder.toString();
+        return json.toString();
     }
 
     /**
@@ -243,6 +230,27 @@ public final class IncendoPaster {
             throw new IOException(String.format("Failed to create the debug paste: %s",
                     jsonObject.get("response").getAsString()));
         }
+    }
+
+    private static final String REDACTED = "<redacted>";
+    private static final Pattern IPV4 = Pattern.compile("(?<![\\d.])(?:\\d{1,3}\\.){3}\\d{1,3}(?!\\.?\\d)");
+    private static final Pattern IPV6 = Pattern.compile("(?i)(?<![\\w:.])(?:(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}(?::\\d{1,5})?"
+            + "|(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?)(?![\\w:])");
+    private static final Pattern CREDENTIAL_URL = Pattern.compile("(?i)jdbc:[^\\s\"']+|https?://[^\\s\"']*(?:webhook|hooks\\.)[^\\s\"']*");
+    private static final Pattern URL_LOGIN = Pattern.compile("://[^\\s/@\"']+@");
+    private static final Pattern CREDENTIAL = Pattern.compile("(?i)((?:password|passwd|secret|token|api[-_ ]?key|webhook)[\\w.-]*[\"']?[ \\t]*[:=][ \\t]*)[^\\s].*");
+    private static final Pattern LOGIN_COMMAND = Pattern.compile("(?i)(/(?:\\w+:)?(?:l|login|reg|register|unregister|changepass\\w*)[ \\t]).*");
+
+    /**
+     * Remove addresses and credentials, as anyone with the link can view the paste
+     */
+    static String redact(String content) {
+        content = CREDENTIAL_URL.matcher(content).replaceAll(REDACTED);
+        content = URL_LOGIN.matcher(content).replaceAll("://" + REDACTED + "@");
+        content = CREDENTIAL.matcher(content).replaceAll("$1" + REDACTED);
+        content = LOGIN_COMMAND.matcher(content).replaceAll("$1" + REDACTED);
+        content = IPV4.matcher(content).replaceAll(REDACTED);
+        return IPV6.matcher(content).replaceAll(REDACTED);
     }
 
     private static String readFile(final File file) throws IOException {

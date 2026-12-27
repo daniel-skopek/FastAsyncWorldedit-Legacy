@@ -121,7 +121,8 @@ public class WorldEditCommands {
             max = 0
     )
     public void update(FawePlayer fp) throws WorldEditException {
-        if (Fawe.get().getUpdater().installUpdate(fp)) {
+        Updater updater = Fawe.get().getUpdater();
+        if (updater != null && updater.installUpdate(fp)) {
             TaskManager.IMP.sync(() -> {
                 fp.executeCommand("restart");
                 return null;
