@@ -1,3 +1,12 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
 rootProject.name = 'FastAsyncWorldEdit'
 
-include 'core', 'bukkit', 'favs', 'sponge112', 'sponge111'//, 'nukkit', 'forge189', 'forge194', 'forge110', 'forge111', 'forge112', 'forge1710'
+include 'plotsquared', 'core', 'bukkit'
+// Not buildable at the moment, their dependencies or Gradle plugins are no longer available:
+// 'favs', 'sponge112', 'sponge111', 'nukkit', 'forge189', 'forge194', 'forge110', 'forge111', 'forge112', 'forge1710'
